@@ -5,12 +5,15 @@ const app = $('#app');
 
 // ---------- settings / API ----------
 const SKEY = 'golu.settings';
+const PROV = { 'cursor-agent': 'Cursor', 'claude-code': 'Claude subscription', anthropic: 'Anthropic API', gemini: 'Gemini', openai: 'OpenAI', xai: 'Grok' };
 const settings = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch { return {}; } };
 function headers() {
   const s = settings(), h = { 'content-type': 'application/json' };
   if (s.provider) h['x-ai-provider'] = s.provider;
   if (s.anthropicKey) h['x-anthropic-key'] = s.anthropicKey;
   if (s.geminiKey) h['x-gemini-key'] = s.geminiKey;
+  if (s.openaiKey) h['x-openai-key'] = s.openaiKey;
+  if (s.xaiKey) h['x-xai-key'] = s.xaiKey;
   if (s.textModel) h['x-text-model'] = s.textModel;
   if (s.codeModel) h['x-code-model'] = s.codeModel;
   if (s.mock) h['x-golu-mock'] = '1';
@@ -39,8 +42,8 @@ async function loadConfig() {
     config = await api('/api/config');
     const chip = $('#providerChip');
     if (config.mock) { chip.textContent = '🧪 Demo mode (mock)'; chip.className = 'chip warn'; }
-    else if (!config.ready) { chip.textContent = config.provider === 'cursor-agent' ? '⚠️ Cursor CLI: setup needed' : config.provider === 'claude-code' ? '⚠️ Claude Code: setup needed' : `⚠️ ${config.provider === 'gemini' ? 'Gemini' : 'Anthropic API'}: no key`; chip.className = 'chip warn'; }
-    else { chip.textContent = `✨ ${config.provider === 'cursor-agent' ? 'Cursor' : config.provider === 'claude-code' ? 'Claude subscription' : config.provider === 'gemini' ? 'Gemini' : 'Anthropic API'} · ${config.models.text}${config.models.code !== config.models.text ? ` / H5: ${config.models.code}` : ''}`; chip.className = 'chip ok'; }
+    else if (!config.ready) { chip.textContent = config.provider === 'cursor-agent' ? '⚠️ Cursor CLI: setup needed' : config.provider === 'claude-code' ? '⚠️ Claude Code: setup needed' : `⚠️ ${config.provider === 'gemini' ? 'Gemini' : (PROV[config.provider] || 'API')}: no key`; chip.className = 'chip warn'; }
+    else { chip.textContent = `✨ ${PROV[config.provider] || config.provider} · ${config.models.text}${config.models.code !== config.models.text ? ` / H5: ${config.models.code}` : ''}`; chip.className = 'chip ok'; }
     $('#modelList').innerHTML = (config.models.textCandidates || []).map((m) => `<option value="${esc(m)}">`).join('');
   } catch (e) { $('#providerChip').textContent = 'server offline'; }
 }
@@ -49,17 +52,33 @@ async function loadConfig() {
 $('#settingsBtn').onclick = () => {
   const s = settings();
   $('#sProvider').value = s.provider || 'cursor-agent'; $('#sAnthropic').value = s.anthropicKey || ''; $('#sGemini').value = s.geminiKey || '';
+  $('#sOpenai').value = s.openaiKey || ''; $('#sXai').value = s.xaiKey || '';
   $('#sText').value = s.textModel || ''; $('#sCode').value = s.codeModel || ''; $('#sMock').checked = !!s.mock;
   $('#sStatus').textContent = config ? `Server: provider ${config.providerLabel || config.provider}${config.provider === 'cursor-agent' ? `, Cursor CLI ${config.cursorAgent?.installed ? `${config.cursorAgent.version || 'installed'}, signed in: ${config.cursorAgent.loggedIn === null ? 'unknown' : config.cursorAgent.loggedIn ? 'yes' : 'no'}` : 'not found'}` : config.provider === 'claude-code' ? `, CLI ${config.claudeCode?.installed ? `${config.claudeCode.version || 'installed'}, signed in: ${config.claudeCode.loggedIn === null ? 'unknown' : config.claudeCode.loggedIn ? 'yes' : 'no'}` : 'not found'}` : `, key ${config.keyPresent ? `present (${config.keySource})` : 'missing'}`}, headless Chrome ${config.chrome}. Models: text ${config.models.text || '-'}, code ${config.models.code || '-'}${config.models.error ? ` (model list error: ${config.models.error})` : ''}` : '';
   $('#settings').showModal();
 };
-$('#sSave').onclick = () => {
-  localStorage.setItem(SKEY, JSON.stringify({ provider: $('#sProvider').value, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked }));
-  toast('Settings saved'); loadConfig().then(route);
+$('#sSave').onclick = async () => {
+  const provider = $('#sProvider').value;
+  const next = { provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
+  localStorage.setItem(SKEY, JSON.stringify(next));
+  const key = provider === 'anthropic' ? next.anthropicKey : provider === 'gemini' ? next.geminiKey : provider === 'openai' ? next.openaiKey : provider === 'xai' ? next.xaiKey : '';
+  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key }) }); } catch { /* browser copy is saved either way */ }
+  toast('Settings saved on this computer');
+  $('#settings').close();
+  loadConfig().then(route);
 };
+$('#sPick').onclick = () => { $('#settings').close(); location.hash = '#/setup'; };
 
 // ---------- data ----------
 let ratings = null;
+let syncNote = '';
+function showSyncNote(note) {
+  syncNote = note || '';
+  const banner = $('#syncNote');
+  if (!banner) return;
+  banner.hidden = !syncNote;
+  banner.textContent = syncNote;
+}
 async function loadRatings() {
   ratings = await api('/api/games');
   const d = ratings.meta;
@@ -67,6 +86,7 @@ async function loadRatings() {
   try {
     const sync = await api('/api/sync-status');
     if (sync.lastSuccessAt) line += ` · Ratings synced ${fmtIST(sync.lastSuccessAt)}`;
+    showSyncNote(sync.note || '');
   } catch { /* keep the ratings line even if sync status is unavailable */ }
   $('#dataInfo').textContent = line;
   return ratings;
@@ -121,7 +141,7 @@ function setupCard() {
       <div class="setup-actions"><button class="btn ghost" id="ccRecheck">🔄 Re-check</button><button class="btn primary" id="ccTest" data-p="claude-code" ${cc.installed ? '' : 'disabled'}>⚡ Test</button><button class="btn ghost" id="tryDemo">Try demo mode</button><button class="btn ghost" id="addKey">Use an API key instead</button></div>
       <div id="ccResult" class="muted small"></div></div>`;
   }
-  return `<div class="err" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">🔑 No ${config.provider === 'gemini' ? 'Gemini' : 'Anthropic'} API key yet. You can browse, but themes, mockups and H5 builds need one. <span><button class="btn primary" id="addKey" style="padding:8px 14px;font-size:13px">Add key</button> <button class="btn ghost" id="tryDemo" style="padding:8px 14px;font-size:13px">Try demo mode</button></span></div>`;
+  return `<div class="err" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">🔑 No ${esc(PROV[config.provider] || 'API')} key yet. You can browse, but themes, mockups and H5 builds need one. <span><button class="btn primary" id="addKey" style="padding:8px 14px;font-size:13px">Add key</button> <button class="btn ghost" id="tryDemo" style="padding:8px 14px;font-size:13px">Try demo mode</button></span></div>`;
 }
 function bindSetupCard() {
   const r = $('#ccRecheck'); if (!r) return;
@@ -141,6 +161,7 @@ async function renderHome() {
   const cats = ['All', ...(ratings.meta.categories || [])];
   app.innerHTML = `
     <h1 class="page">The Shelf</h1><p class="page-sub">Games fetched by Chotu, rated by Pintu. Ranked by overall score (avg of performance & theme). Tap a game to start a spin-off.</p>
+    <div id="syncNote" class="note-banner" ${syncNote ? '' : 'hidden'}>${esc(syncNote)}</div>
     <div class="toolbar"><div class="pills">${cats.map((c) => `<button class="pill ${c === homeState.cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <label class="search">🔎<input id="q" placeholder="Search games, developers, genres…" value="${esc(homeState.q)}"></label></div>
     ${setupCard()}
@@ -563,11 +584,126 @@ async function renderRatedReport(id) {
 }
 
 // ---------- router ----------
+let setupInfo = null;
+async function loadSetup(fresh = false) {
+  setupInfo = await api(`/api/setup${fresh ? '?fresh=1' : ''}`);
+  return setupInfo;
+}
+
+const API_CHOICES = [
+  { id: 'xai', name: 'Grok', who: 'xAI', hint: 'Paste a key from console.x.ai. Text and code use grok-4.7. Pictures use Grok’s image model, and fall back to drawn SVG if that isn’t on your key.' },
+  { id: 'openai', name: 'OpenAI', who: 'ChatGPT API', hint: 'Paste a key from platform.openai.com. Everyday text uses GPT-6.2 Sol, game code uses GPT-6.2 Astra, pictures use GPT Image. If image generation isn’t available, Golu draws SVG instead.' },
+  { id: 'gemini', name: 'Gemini', who: 'Google', hint: 'Paste a key from Google AI Studio. Golu draws SVG art with the text model, the same way it does for Claude.' },
+  { id: 'anthropic', name: 'Anthropic', who: 'Claude API', hint: 'Paste a key from console.anthropic.com. This is separate from a Claude Pro subscription. Art is SVG.' },
+];
+
+function cliState(s) {
+  if (!s?.installed) return { cls: 'miss', text: 'Not installed' };
+  if (s.loggedIn === true) return { cls: 'ok', text: s.account ? `Signed in${s.account === 'API key' ? ' with an API key' : ''}` : 'Signed in' };
+  if (s.loggedIn === false) return { cls: 'miss', text: 'Not signed in' };
+  return { cls: 'maybe', text: 'Installed · sign-in not confirmed' };
+}
+
+function renderPick() {
+  const info = setupInfo || {};
+  const rec = info.recommended;
+  const ca = cliState(info.cursorAgent);
+  const cc = cliState(info.claudeCode);
+  const picked = rec || '';
+  app.innerHTML = `
+    <h1 class="page">Pick your AI</h1>
+    <p class="page-sub pick-lead">Themes, mockups, merge ideas and playable games all run <b>on this computer</b>, with an AI <b>you</b> pay for. Nothing is sent to the person who shared Golu Studio, and nothing is billed to them. An API key is saved only in a <code>.env</code> file on this machine.</p>
+    <div class="pick-kicker">Already on this computer</div>
+    <div class="pick-grid">
+      <button type="button" class="pick-card ${picked === 'cursor-agent' ? 'on' : ''}" data-p="cursor-agent">
+        <span class="badge-mini ${ca.cls}">${esc(ca.text)}</span>
+        <span class="who">Cursor ${rec === 'cursor-agent' ? '· detected' : ''}</span>
+        <span class="muted small">Preferred. Uses your Cursor subscription through the Cursor CLI. No API key.</span>
+      </button>
+      <button type="button" class="pick-card ${picked === 'claude-code' ? 'on' : ''}" data-p="claude-code">
+        <span class="badge-mini ${cc.cls}">${esc(cc.text)}</span>
+        <span class="who">Claude Code ${rec === 'claude-code' ? '· detected' : ''}</span>
+        <span class="muted small">Uses your Claude Pro or Max plan through the Claude Code CLI. No API key.</span>
+      </button>
+    </div>
+    <div class="pick-kicker">Or use your own API key</div>
+    <div class="pick-grid apis">
+      ${API_CHOICES.map((p) => `<button type="button" class="pick-card" data-p="${p.id}"><span class="who">${esc(p.name)}</span><span class="muted small">${esc(p.who)}</span></button>`).join('')}
+    </div>
+    <div class="pick-key" id="pickKey" hidden>
+      <label class="who" id="pickKeyLabel">API key</label>
+      <input id="pickKeyInput" type="password" autocomplete="off" placeholder="Paste your key">
+      <p class="muted small" id="pickKeyHelp"></p>
+      <div><button type="button" class="btn ghost" id="pickTest">Check key</button></div>
+      <div id="pickTestResult" class="small"></div>
+    </div>
+    ${info.chrome === 'missing' ? `<div class="note-banner">Chrome or Chromium wasn’t found. You can still browse and pick an AI. Install Google Chrome (or set <code>CHROME_PATH</code> in <code>.env</code>) so Golu can record mockup GIFs and check generated games.</div>` : ''}
+    <div class="pick-actions">
+      <button type="button" class="btn primary" id="pickGo">Continue</button>
+      <button type="button" class="btn ghost" id="pickDemo">Try demo mode</button>
+      <button type="button" class="btn ghost" id="pickRecheck">Re-check this computer</button>
+    </div>
+    <p class="muted small" id="pickFoot">${rec ? `Golu found ${rec === 'cursor-agent' ? 'Cursor' : 'Claude Code'} signed in on this computer. Continue uses that, or pick something else.` : 'No signed-in Cursor or Claude Code was found. Pick one to install, or paste your own key.'}</p>`;
+  let provider = picked;
+  let checked = null;
+  const mark = () => {
+    app.querySelectorAll('.pick-card').forEach((b) => b.classList.toggle('on', b.dataset.p === provider));
+    const api = API_CHOICES.find((p) => p.id === provider);
+    const box = $('#pickKey');
+    box.hidden = !api;
+    if (api) { $('#pickKeyLabel').textContent = `${api.name} API key`; $('#pickKeyHelp').textContent = api.hint; }
+  };
+  mark();
+  app.querySelectorAll('.pick-card').forEach((b) => (b.onclick = () => { provider = b.dataset.p; checked = null; $('#pickTestResult').textContent = ''; mark(); }));
+  $('#pickRecheck').onclick = async () => {
+    const b = $('#pickRecheck'); b.disabled = true;
+    try { await loadSetup(true); renderPick(); } finally { b.disabled = false; }
+  };
+  $('#pickTest').onclick = async () => {
+    const key = $('#pickKeyInput').value.trim();
+    const out = $('#pickTestResult');
+    if (!key) { out.innerHTML = '<span style="color:var(--warn)">Paste a key first.</span>'; return; }
+    out.textContent = 'Checking the key with a short test call…';
+    try {
+      const t = await api('/api/setup/test', { method: 'POST', body: { provider, key } });
+      checked = { provider, key };
+      out.innerHTML = `<span style="color:var(--good)">Key works${t.model ? ` · ${esc(t.model)}` : ''}${t.reply ? ` · replied “${esc(t.reply)}”` : ''}.</span>`;
+    } catch (e) { checked = null; out.innerHTML = `<span style="color:#ffc2cb">${esc(e.message)}</span>`; }
+  };
+  $('#pickDemo').onclick = async () => {
+    localStorage.setItem(SKEY, JSON.stringify({ ...settings(), mock: true }));
+    await api('/api/setup', { method: 'POST', body: { mock: true, complete: true, provider: settings().provider || 'cursor-agent' } });
+    if (setupInfo) setupInfo.needsPick = false;
+    toast('Demo mode is on. Nothing calls an AI.');
+    location.hash = '#/';
+    await loadConfig();
+  };
+  $('#pickGo').onclick = async () => {
+    if (!provider) { toast('Pick an AI first', true); return; }
+    const apiChoice = API_CHOICES.find((p) => p.id === provider);
+    let key = '';
+    if (apiChoice) {
+      key = $('#pickKeyInput').value.trim();
+      if (!key) { toast('Paste your API key', true); return; }
+      if (!checked || checked.provider !== provider || checked.key !== key) { toast('Check the key first', true); return; }
+    }
+    const next = { ...settings(), provider, mock: false };
+    localStorage.setItem(SKEY, JSON.stringify(next));
+    await api('/api/setup', { method: 'POST', body: { provider, key, complete: true, mock: false } });
+    if (setupInfo) setupInfo.needsPick = false;
+    toast(apiChoice ? `${apiChoice.name} saved on this computer` : `${PROV[provider]} selected`);
+    location.hash = '#/';
+    await loadConfig();
+  };
+}
+
 async function route() {
   const h = location.hash || '#/';
   try {
+    if (setupInfo?.needsPick && h !== '#/setup') { location.hash = '#/setup'; return; }
     document.querySelector('.rate-btn')?.classList.toggle('on', h.startsWith('#/rate'));
-    if (h.startsWith('#/game/')) await renderGame(decodeURIComponent(h.slice(7)));
+    if (h === '#/setup') { if (!setupInfo) await loadSetup().catch(() => {}); renderPick(); }
+    else if (h.startsWith('#/game/')) await renderGame(decodeURIComponent(h.slice(7)));
     else if (h.startsWith('#/rate/')) await renderRatedReport(decodeURIComponent(h.slice(7)));
     else if (h === '#/rate' || h === '#/rate/') await renderRate();
     else if (h.startsWith('#/rated') || h.startsWith('#/catalogue')) await renderRate('catalogue');
@@ -575,5 +711,11 @@ async function route() {
   } catch (e) { app.innerHTML = `<div class="err">⚠️ ${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
-loadConfig().finally(route);
+async function boot() {
+  await loadConfig().catch(() => {});
+  await loadSetup().catch(() => {});
+  if (setupInfo?.needsPick && (location.hash || '#/') !== '#/setup') { location.hash = '#/setup'; return; }
+  await route();
+}
+boot();
 refreshRatedCount();

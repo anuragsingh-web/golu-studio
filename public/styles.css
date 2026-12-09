@@ -98,7 +98,7 @@ h1.page{font-size:30px;margin:8px 0 4px;font-weight:900}.page-sub{color:var(--mu
 .h5wrap{display:grid;grid-template-columns:360px 1fr;gap:28px;align-items:start}
 .toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);opacity:0;background:#1b2147;border:1px solid var(--line);padding:12px 18px;border-radius:14px;z-index:99;transition:.3s;max-width:90vw;font-size:14px}.toast.show{opacity:1;transform:translateX(-50%)}.toast.bad{border-color:var(--bad)}
 dialog{border:0;padding:0;background:transparent;color:var(--text)}dialog::backdrop{background:rgba(3,5,14,.7);backdrop-filter:blur(4px)}
-.settings-card{width:min(520px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:12px}.settings-card h2{margin:0}
+.settings-card{width:min(560px,92vw);max-height:86vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:12px}.settings-card h2{margin:0}
 .settings-card label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#cdd3ff}.settings-card input,.settings-card select{background:#0b0f22;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit}
 .settings-card label.check{flex-direction:row;align-items:center;gap:10px}.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.dlg-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:6px}
 .empty{text-align:center;color:var(--muted);padding:60px}
@@ -110,6 +110,23 @@ dialog{border:0;padding:0;background:transparent;color:var(--text)}dialog::backd
 .setup-head{display:flex;gap:16px;align-items:flex-start}.setup-head h3{margin:0 0 4px;font-size:18px}.setup-head p{margin:0}.setup-ico{font-size:28px;width:52px;height:52px;border-radius:15px;display:grid;place-items:center;background:rgba(0,0,0,.3);flex:0 0 auto}
 .setup-steps{margin:14px 0 8px;padding-left:20px;line-height:1.9;font-size:14px}.setup-steps li.done{color:#c6ffe0}
 .setup-actions{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.setup-actions .btn{padding:9px 16px;font-size:13px}
+.note-banner{background:rgba(255,209,102,.1);border:1px solid rgba(255,209,102,.38);color:#ffe7b3;border-radius:14px;padding:12px 14px;margin:0 0 16px;font-size:14px;line-height:1.45}
+.pick-lead{max-width:760px}
+.pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 22px}
+.pick-grid.apis{grid-template-columns:repeat(4,1fr)}
+.pick-card{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 16px 14px;display:flex;flex-direction:column;gap:6px;min-height:132px;transition:.15s}
+.pick-card:hover{border-color:rgba(34,211,238,.45);transform:translateY(-2px)}
+.pick-card.on{border-color:#8be9ff;box-shadow:0 0 0 1px #8be9ff,0 12px 30px rgba(34,211,238,.18);background:linear-gradient(180deg,rgba(34,211,238,.1),rgba(123,108,255,.08))}
+.pick-card .who{font-weight:800;font-size:16px}
+.pick-card .badge-mini{align-self:flex-start;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px}
+.pick-card .badge-mini.ok{background:rgba(62,224,143,.18);color:#b8ffd8}
+.pick-card .badge-mini.miss{background:rgba(255,181,71,.15);color:var(--warn)}
+.pick-card .badge-mini.maybe{background:rgba(160,150,255,.18);color:#dcd8ff}
+.pick-kicker{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#aeb6e6;margin:8px 0 0}
+.pick-key{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.pick-key input{background:#0b0f22;border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--text);font:inherit}
+.pick-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px}
+@media (max-width:900px){.pick-grid,.pick-grid.apis{grid-template-columns:1fr}}
 
 /* ---------- Rate My Game ---------- */
 .rate-btn{padding:9px 16px;font-size:13px;position:relative;white-space:nowrap}.rate-btn.on{outline:2px solid var(--a2);outline-offset:2px}

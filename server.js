@@ -8,6 +8,8 @@ const { readRatings, getGame } = require('./lib/data');
 const ratingsSync = require('./lib/sync-ratings');
 const { mechanicsFor } = require('./lib/mechanics');
 const AI = require('./lib/ai');
+const setup = require('./lib/setup');
+const { upsertEnv } = require('./lib/env');
 const studio = require('./lib/studio');
 const { createJob, getJob } = require('./lib/jobs');
 const browser = require('./lib/browser');
@@ -59,7 +61,28 @@ app.get('/api/config', wrap(async (req, res) => {
   const fresh = { fresh: req.query.fresh === '1' };
   const cc = c.provider === 'claude-code' && !c.mock ? await require('./lib/claude-code').status(fresh) : null;
   const ca = c.provider === 'cursor-agent' && !c.mock ? await require('./lib/cursor-agent').status(fresh) : null;
-  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: req.headers['x-anthropic-key'] || req.headers['x-gemini-key'] ? 'browser' : c.key ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY } });
+  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: AI.browserKeySent(req) ? 'browser' : c.key && c.key !== 'subscription' ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY, xai: !!process.env.XAI_API_KEY } });
+}));
+
+app.get('/api/setup', wrap(async (req, res) => res.json(await setup.detect({ fresh: req.query.fresh === '1' }))));
+app.post('/api/setup/test', wrap(async (req, res) => {
+  const provider = String(req.body?.provider || '').toLowerCase();
+  const key = String(req.body?.key || '');
+  res.json(await AI.validateKey(provider, key));
+}));
+app.post('/api/setup', wrap(async (req, res) => {
+  const body = req.body || {};
+  const provider = String(body.provider || '').toLowerCase();
+  const useMock = !!body.mock;
+  if (!useMock && !AI.PROVIDERS.includes(provider)) throw Object.assign(new Error('Pick an AI provider.'), { status: 400 });
+  const updates = {};
+  if (AI.PROVIDERS.includes(provider)) updates.AI_PROVIDER = provider;
+  const key = String(body.key || '').trim();
+  if (key && AI.KEY_ENV[provider]) updates[AI.KEY_ENV[provider]] = key;
+  if (body.complete) updates.MOCK = useMock ? '1' : '';
+  if (Object.keys(updates).length) upsertEnv(__dirname, updates);
+  if (body.complete) setup.markComplete({ provider: useMock ? 'mock' : provider });
+  res.json({ ok: true, provider: updates.AI_PROVIDER || provider || null, mock: process.env.MOCK === '1' });
 }));
 
 app.get('/api/games/:id/themes', wrap(async (req, res) => {
