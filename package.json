@@ -13,7 +13,8 @@
     "mock": "node scripts/run-mock.js",
     "icons": "node scripts/fetch-icons.js",
     "update-data": "node scripts/update-data.js",
-    "autopilot": "node scripts/autopilot.js"
+    "autopilot": "node scripts/autopilot.js",
+    "test": "node --test test/providers.test.js"
   },
   "dependencies": {
     "archiver": "^7.0.1",
