@@ -22,6 +22,11 @@ while [ $# -gt 0 ]; do
 done
 
 say() { printf '\n%s\n' "$1"; }
+open_url() {
+  if command -v open >/dev/null 2>&1; then open "$1" >/dev/null 2>&1 || true
+  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$1" >/dev/null 2>&1 || true
+  fi
+}
 
 ensure_node() {
   export PATH="$HOME/.local/golu-node/bin:$PATH"
@@ -201,6 +206,7 @@ fi
 PORT="${PORT:-5173}"
 if curl -fsS "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1; then
   say "Golu Studio is already running at http://localhost:${PORT}"
+  open_url "http://localhost:${PORT}"
   exit 0
 fi
 say "Starting Golu Studio at http://localhost:${PORT}"

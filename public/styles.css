@@ -124,6 +124,7 @@ dialog{border:0;padding:0;background:transparent;color:var(--text)}dialog::backd
 .pick-card .badge-mini.maybe{background:rgba(160,150,255,.18);color:#dcd8ff}
 .pick-kicker{font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#aeb6e6;margin:8px 0 0}
 .pick-key{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.pick-key[hidden]{display:none}
 .pick-key input{background:#0b0f22;border:1px solid var(--line);border-radius:10px;padding:12px 14px;color:var(--text);font:inherit}
 .pick-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:6px}
 @media (max-width:900px){.pick-grid,.pick-grid.apis{grid-template-columns:1fr}}
