@@ -113,6 +113,40 @@ app.post('/api/ideas', wrap(async (req, res) => {
   const job = createJob('idea', ['Design concept', 'Draw animated mockup', 'Capture frames (headless Chrome)', 'Encode GIF'], (api) => studio.ideaJob(api, ai, { game, theme: req.body.theme, mechanics: req.body.mechanics, previous: req.body.previous || [], baseUrl: BASE }));
   res.json({ jobId: job.id });
 }));
+app.post('/api/upload-idea', (req, res, next) => {
+  if (!(req.headers['content-type'] || '').includes('multipart/form-data')) return next();
+  ideaUpload.fields([{ name: 'ideaFile', maxCount: 1 }, { name: 'reference', maxCount: 1 }])(req, res, (err) => {
+    if (err) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'That file is too large (8 MB limit).' : err.message });
+    next();
+  });
+}, wrap(async (req, res) => {
+  const files = req.files || {};
+  const ideaFile = files.ideaFile?.[0];
+  const reference = files.reference?.[0];
+  let fileText = '';
+  if (ideaFile) {
+    const name = ideaFile.originalname || '';
+    if (!/\.(txt|md|json)$/i.test(name)) { cleanupUpload(files); throw Object.assign(new Error('Idea files must be .txt, .md, or .json.'), { status: 400 }); }
+    fileText = fs.readFileSync(ideaFile.path, 'utf8');
+  }
+  const parsed = studio.ideaTextFromUpload({ title: req.body?.title, idea: req.body?.idea, fileText, fileName: ideaFile?.originalname });
+  let image = null;
+  if (reference) {
+    const name = reference.originalname || '';
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) { cleanupUpload(files); throw Object.assign(new Error('Reference images must be .png, .jpg, or .webp.'), { status: 400 }); }
+    const mime = /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
+    image = { mime, data: fs.readFileSync(reference.path).toString('base64') };
+  } else if (req.body?.image?.data) {
+    image = { mime: String(req.body.image.mime || 'image/png'), data: String(req.body.image.data) };
+  }
+  cleanupUpload(files);
+  if (!parsed.idea) throw Object.assign(new Error('Type a game idea, or upload a .txt, .md, or .json idea file.'), { status: 400 });
+  const ai = AI.client(AI.resolveH5(req));
+  const why = await ai.notReady();
+  if (why) return res.status(401).json({ error: why, provider: ai.ctx.provider, h5Model: ai.ctx.h5Model || null });
+  const job = createJob('upload-h5', ['Read your idea', 'Draw SVG art assets', 'Write game code', 'Validate in headless Chrome (auto-fix)', 'Package'], (api) => studio.uploadIdeaJob(api, ai, { title: parsed.title, idea: parsed.idea, image, baseUrl: BASE }));
+  res.json({ jobId: job.id, provider: ai.ctx.provider, h5Model: ai.ctx.h5Model || null });
+}));
 app.post('/api/h5', wrap(async (req, res) => {
   const ai = AI.client(AI.resolveH5(req)); const idea = studio.getIdea(req.body.ideaId);
   if (!idea) throw Object.assign(new Error('Idea not found'), { status: 404 });
@@ -126,7 +160,9 @@ const multer = require('multer');
 const RATE_MAX_MB = Number(process.env.RATE_MAX_MB || 2048);
 const incoming = path.join(rate.RATED_DIR, '.incoming'); fs.mkdirSync(incoming, { recursive: true });
 const upload = multer({ dest: incoming, limits: { fileSize: RATE_MAX_MB * 1024 * 1024, files: 30, fieldSize: 2 * 1024 * 1024 } });
+const ideaUpload = multer({ dest: incoming, limits: { fileSize: 8 * 1024 * 1024, files: 2, fieldSize: 200 * 1024 } });
 const cleanupIncoming = (files) => (files || []).forEach((f) => fs.rm(f.path, { force: true }, () => {}));
+const cleanupUpload = (files) => Object.values(files || {}).flat().forEach((f) => fs.rm(f.path, { force: true }, () => {}));
 app.get('/api/rated', wrap(async (_req, res) => res.json(rate.listRated())));
 app.get('/api/rated/:id', wrap(async (req, res) => { const r = rate.getReport(req.params.id); if (!r) return res.status(404).json({ error: 'Rating not found' }); res.json(r); }));
 app.delete('/api/rated/:id', wrap(async (req, res) => res.json(rate.deleteRated(req.params.id))));

@@ -191,6 +191,7 @@ async function renderHome() {
     <div class="toolbar"><div class="pills">${cats.map((c) => `<button class="pill ${c === homeState.cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <label class="search">🔎<input id="q" placeholder="Search games, developers, genres…" value="${esc(homeState.q)}"></label></div>
     ${setupCard()}
+    <p class="page-sub"><a class="btn ghost idea-btn" href="#/upload-idea">Upload Idea → Create HTML5</a> Build a playable game from your own idea, without picking a shelf game first.</p>
     <div id="shelf"></div>`;
   app.querySelectorAll('.pill').forEach((b) => (b.onclick = () => { homeState.cat = b.dataset.cat; renderHome(); }));
   bindSetupCard();
@@ -734,12 +735,104 @@ function renderPick() {
   };
 }
 
+async function renderUploadIdea() {
+  app.innerHTML = `
+    <h1 class="page">Upload Idea → Create HTML5</h1>
+    <p class="page-sub">Type or paste a game idea, or upload a .txt, .md, or .json file. Add a sketch if you have one. Golu builds a playable HTML5 game from it. You do not need to pick a shelf game first.</p>
+    <div class="upload-grid">
+      <form class="upload-card" id="uploadForm">
+        <label>Title <span class="muted small">(optional)</span><input id="ideaTitle" maxlength="80" placeholder="Pocket garden merge"></label>
+        <label>Game idea<textarea id="ideaText" placeholder="Mechanics, theme, how a round plays…"></textarea></label>
+        <label>Idea file <span class="muted small">.txt, .md, or .json</span><input id="ideaFile" type="file" accept=".txt,.md,.json,text/plain,application/json"></label>
+        <label>Reference image <span class="muted small">optional .png, .jpg, or .webp</span><input id="ideaImage" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"></label>
+        <div id="ideaPreview" class="muted small"></div>
+        ${h5PickerHtml()}
+        <button type="submit" class="btn cyan" id="uploadGo">Create HTML5</button>
+      </form>
+      <div>
+        <div id="uploadProgress"></div>
+        <div id="uploadResult"></div>
+        <div id="uploadLibrary" class="muted small"></div>
+      </div>
+    </div>`;
+  bindH5Picker(() => {});
+  const fileInput = $('#ideaFile');
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    if (/\.json$/i.test(file.name)) {
+      try {
+        const j = JSON.parse(text);
+        if (j && typeof j === 'object') {
+          if (!$('#ideaTitle').value && (j.title || j.name)) $('#ideaTitle').value = j.title || j.name;
+          const body = j.idea || j.description || j.text || j.prompt || '';
+          if (body) $('#ideaText').value = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+          else $('#ideaText').value = text;
+        } else $('#ideaText').value = text;
+      } catch { $('#ideaText').value = text; }
+    } else $('#ideaText').value = text;
+    toast(`Loaded ${file.name}`);
+  };
+  $('#ideaImage').onchange = () => {
+    const file = $('#ideaImage').files?.[0];
+    $('#ideaPreview').textContent = file ? `Reference: ${file.name}` : '';
+  };
+  $('#uploadForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const idea = $('#ideaText').value.trim();
+    if (!idea && !$('#ideaFile').files?.[0]) { toast('Type a game idea or upload an idea file', true); return; }
+    const btn = $('#uploadGo'); btn.disabled = true;
+    const prog = $('#uploadProgress'); prog.innerHTML = '<div class="muted">Starting…</div>';
+    $('#uploadResult').innerHTML = '';
+    try {
+      const fd = new FormData();
+      fd.set('title', $('#ideaTitle').value.trim());
+      fd.set('idea', idea);
+      if ($('#ideaFile').files?.[0]) fd.set('ideaFile', $('#ideaFile').files[0]);
+      if ($('#ideaImage').files?.[0]) fd.set('reference', $('#ideaImage').files[0]);
+      const h = headers(); delete h['content-type'];
+      const res = await fetch('/api/upload-idea', { method: 'POST', headers: h, body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const j = await pollJob(data.jobId, (job) => { prog.innerHTML = uploadProgressHtml(job); });
+      if (j.status !== 'done') throw new Error(j.error || 'Build failed');
+      showUploadBuild(j.result);
+      toast(`HTML5 ready: ${j.result.title}`);
+      loadUploadLibrary();
+    } catch (e) { prog.innerHTML = `<div class="err">⚠️ ${esc(e.message)}</div>`; toast(e.message, true); }
+    finally { btn.disabled = false; }
+  };
+  loadUploadLibrary();
+}
+function uploadProgressHtml(j) {
+  return `<div class="progress">${j.steps.map((s) => `<div class="pstep ${s.state}"><span class="dot">${s.state === 'done' ? '✓' : s.state === 'error' ? '!' : ''}</span>${esc(s.label)}${s.note ? ` <span class="muted small">(${esc(s.note)})</span>` : ''}</div>`).join('')}</div>
+    <div class="log">${j.log.map(esc).join('<br>') || 'Starting…'}</div>${j.error ? `<div class="err">⚠️ ${esc(j.error)}</div>` : ''}`;
+}
+function showUploadBuild(b) {
+  const v = b.validation || {};
+  $('#uploadResult').innerHTML = `<div class="h5wrap"><div><div class="phone game"><div class="screen"><iframe src="${esc(b.url)}" allow="autoplay" title="game"></iframe></div></div></div>
+    <div><h2 style="margin:0 0 6px;font-size:26px">${esc(b.title)}</h2><div class="muted small">Built ${new Date(b.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${esc(b.provider)} / ${esc(b.model)}</div>
+    <div style="margin:14px 0">${v.ok ? '<div class="okbox">✅ Passed headless Chrome validation.</div>' : v.skipped ? `<div class="err">Validation skipped: ${esc(v.skipped)}</div>` : '<div class="err">⚠️ The build finished with validation issues. You can still play it.</div>'}</div>
+    <div class="idea-actions"><a class="btn cyan" href="${esc(b.url)}" target="_blank">▶ Play full screen</a><a class="btn ghost" href="${esc(b.zip)}">⬇ Download .zip</a></div>
+    <p class="muted small">Saved to <code>games/${esc(b.slug)}/index.html</code>.</p></div></div>`;
+}
+async function loadUploadLibrary() {
+  const box = $('#uploadLibrary'); if (!box) return;
+  try {
+    const builds = (await api('/api/builds')).filter((b) => String(b.ideaId || '').startsWith('upload-')).slice(0, 8);
+    box.innerHTML = builds.length ? `<div class="section-title">Your uploaded-idea games</div>${builds.map((b) => `<div><a href="${esc(b.url)}" target="_blank" style="color:#8be9ff">${esc(b.title)}</a> · <a href="${esc(b.zip)}">zip</a></div>`).join('')}` : '';
+  } catch { box.textContent = ''; }
+}
+
 async function route() {
   const h = location.hash || '#/';
   try {
     if (setupInfo?.needsPick && h !== '#/setup') { location.hash = '#/setup'; return; }
     document.querySelector('.rate-btn')?.classList.toggle('on', h.startsWith('#/rate'));
+    document.querySelector('.idea-btn')?.classList.toggle('on', h.startsWith('#/upload-idea'));
     if (h === '#/setup') { if (!setupInfo) await loadSetup().catch(() => {}); renderPick(); }
+    else if (h === '#/upload-idea' || h.startsWith('#/upload-idea')) await renderUploadIdea();
     else if (h.startsWith('#/game/')) await renderGame(decodeURIComponent(h.slice(7)));
     else if (h.startsWith('#/rate/')) await renderRatedReport(decodeURIComponent(h.slice(7)));
     else if (h === '#/rate' || h === '#/rate/') await renderRate();

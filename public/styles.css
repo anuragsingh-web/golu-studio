@@ -136,6 +136,13 @@ dialog{border:0;padding:0;background:transparent;color:var(--text)}dialog::backd
 
 /* ---------- Rate My Game ---------- */
 .rate-btn{padding:9px 16px;font-size:13px;position:relative;white-space:nowrap}.rate-btn.on{outline:2px solid var(--a2);outline-offset:2px}
+.idea-btn{padding:9px 16px;font-size:13px;white-space:nowrap}.idea-btn.on{outline:2px solid var(--a2);outline-offset:2px}
+.upload-grid{display:grid;grid-template-columns:minmax(280px,420px) 1fr;gap:22px;align-items:start;margin-top:8px}
+.upload-card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px 20px;display:flex;flex-direction:column;gap:12px}
+.upload-card label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#d7f7ff}
+.upload-card input,.upload-card textarea{background:#0b0f22;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit}
+.upload-card textarea{min-height:160px;resize:vertical}
+@media (max-width:900px){.upload-grid{grid-template-columns:1fr}}
 .count-badge{margin-left:4px;background:#fff;color:#3b2a9e;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:900}
 .rate-grid{display:grid;grid-template-columns:1fr 340px;gap:22px;align-items:start;margin:14px 0 30px}
 .rate-panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
