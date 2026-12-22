@@ -65,7 +65,7 @@ app.get('/api/config', wrap(async (req, res) => {
   const needCursor = !c.mock && (c.provider === 'cursor-agent' || h5.provider === 'cursor-agent');
   const cc = needClaude ? await require('./lib/claude-code').status(fresh) : null;
   const ca = needCursor ? await require('./lib/cursor-agent').status(fresh) : null;
-  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: AI.browserKeySent(req) ? 'browser' : c.key && c.key !== 'subscription' ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY, xai: !!process.env.XAI_API_KEY }, h5Provider: h5.provider, h5ProviderLabel: AI.LABEL[h5.provider], h5Ready: !h5Why, h5Reason: h5Why, h5KeyPresent: AI.isCli(h5.provider) ? true : !!h5.key });
+  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: AI.browserKeySent(req) ? 'browser' : c.key && c.key !== 'subscription' ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY, xai: !!process.env.XAI_API_KEY }, h5Provider: h5.provider, h5ProviderLabel: AI.LABEL[h5.provider], h5Model: h5.h5Model, h5Ready: !h5Why, h5Reason: h5Why, h5KeyPresent: AI.isCli(h5.provider) ? true : !!h5.key });
 }));
 
 app.get('/api/setup', wrap(async (req, res) => res.json(await setup.detect({ fresh: req.query.fresh === '1' }))));
@@ -78,15 +78,11 @@ app.post('/api/setup', wrap(async (req, res) => {
   const body = req.body || {};
   const provider = String(body.provider || '').toLowerCase();
   const useMock = !!body.mock;
-  if (!useMock && !AI.PROVIDERS.includes(provider) && !AI.PROVIDERS.includes(String(body.h5Provider || '').toLowerCase())) throw Object.assign(new Error('Pick an AI provider.'), { status: 400 });
+  if (!useMock && !AI.PROVIDERS.includes(provider)) throw Object.assign(new Error('Pick an AI provider.'), { status: 400 });
   const updates = {};
   if (AI.PROVIDERS.includes(provider)) updates.AI_PROVIDER = provider;
-  const h5Provider = String(body.h5Provider || '').toLowerCase();
-  if (AI.PROVIDERS.includes(h5Provider)) updates.H5_AI_PROVIDER = h5Provider;
   const key = String(body.key || '').trim();
   if (key && AI.KEY_ENV[provider]) updates[AI.KEY_ENV[provider]] = key;
-  const h5Key = String(body.h5Key || '').trim();
-  if (h5Key && AI.KEY_ENV[h5Provider || '']) updates[AI.KEY_ENV[h5Provider]] = h5Key;
   if (body.complete) updates.MOCK = useMock ? '1' : '';
   if (Object.keys(updates).length) upsertEnv(__dirname, updates);
   if (body.complete) setup.markComplete({ provider: useMock ? 'mock' : provider });

@@ -238,25 +238,55 @@ test('a failed image call does not fail art; Cursor stays on SVG', async () => {
   } finally { net.restore(); xai.clearCache(); }
 });
 
-test('Create HTML5 defaults to Grok while other AI steps stay on Cursor', () => {
-  const prev = { AI_PROVIDER: process.env.AI_PROVIDER, H5_AI_PROVIDER: process.env.H5_AI_PROVIDER, MOCK: process.env.MOCK, XAI_API_KEY: process.env.XAI_API_KEY };
+test('Create HTML5 defaults to Cursor Grok 4.7 and can switch to Opus', async () => {
+  const cursorAgent = require('../lib/cursor-agent');
+  const prev = { AI_PROVIDER: process.env.AI_PROVIDER, H5_MODEL: process.env.H5_MODEL, H5_AI_PROVIDER: process.env.H5_AI_PROVIDER, MOCK: process.env.MOCK, XAI_API_KEY: process.env.XAI_API_KEY, CURSOR_AGENT_CODE_MODEL: process.env.CURSOR_AGENT_CODE_MODEL, CURSOR_AGENT_TEXT_MODEL: process.env.CURSOR_AGENT_TEXT_MODEL };
   delete process.env.AI_PROVIDER;
-  delete process.env.H5_AI_PROVIDER;
+  delete process.env.H5_MODEL;
   delete process.env.MOCK;
   delete process.env.XAI_API_KEY;
+  delete process.env.CURSOR_AGENT_CODE_MODEL;
+  delete process.env.CURSOR_AGENT_TEXT_MODEL;
+  process.env.H5_AI_PROVIDER = 'xai';
   try {
     const main = AI.resolve({ headers: {} });
     const h5 = AI.resolveH5({ headers: {} });
     assert.equal(main.provider, 'cursor-agent');
-    assert.equal(h5.provider, 'xai');
-    assert.equal(h5.key, '');
-    const switched = AI.resolveH5({ headers: { 'x-h5-ai-provider': 'cursor-agent', 'x-ai-provider': 'openai' } });
-    assert.equal(switched.provider, 'cursor-agent');
-    assert.equal(AI.resolve({ headers: { 'x-h5-ai-provider': 'cursor-agent' } }).provider, 'cursor-agent');
-    process.env.H5_AI_PROVIDER = 'openai';
-    assert.equal(AI.resolveH5({ headers: {} }).provider, 'openai');
-    assert.equal(AI.resolveH5({ headers: { 'x-h5-ai-provider': 'cursor-agent' } }).provider, 'cursor-agent');
-    assert.equal(AI.resolve({ headers: {} }).provider, 'cursor-agent');
+    assert.equal(h5.provider, 'cursor-agent');
+    assert.equal(h5.key, 'subscription');
+    assert.equal(h5.h5Model, 'grok-4.7');
+    assert.equal(h5.overrides.code, 'grok-4.7');
+    assert.equal(main.overrides.code, undefined);
+    const opus = AI.resolveH5({ headers: { 'x-h5-model': 'opus' } });
+    assert.equal(opus.provider, 'cursor-agent');
+    assert.equal(opus.h5Model, 'opus');
+    assert.equal(opus.overrides.code, 'opus');
+    assert.equal(AI.resolve({ headers: { 'x-h5-model': 'opus' } }).overrides.code, undefined);
+
+    const ids = ['claude-4.6-sonnet-medium', 'claude-opus-4-8', 'grok-4.7', 'grok-4.7-high', 'grok-imagine-image'];
+    assert.equal(cursorAgent.pickGrok47(ids), 'grok-4.7');
+    assert.equal(cursorAgent.pickGrok47(['composer-2', 'claude-opus-4-8']), null);
+    assert.equal(cursorAgent.h5CodeModel(ids, 'grok-4.7', 'claude-opus-4-8', 'claude-4.6-sonnet-medium'), 'grok-4.7');
+    assert.equal(cursorAgent.h5CodeModel(ids, 'opus', 'claude-opus-4-8', 'claude-4.6-sonnet-medium'), 'claude-opus-4-8');
+    assert.equal(cursorAgent.h5CodeModel([], 'grok-4.7', null, null), 'grok-4.7');
+    assert.equal(cursorAgent.h5CodeModel(ids, 'claude-opus-4-8', 'claude-opus-4-8', 'sonnet'), null);
+
+    const plain = await cursorAgent.chooseModels('subscription', {});
+    assert.equal(plain.text, 'sonnet-4.5');
+    assert.equal(plain.code, 'opus-4.5');
+    const grokBuild = await cursorAgent.chooseModels('subscription', { code: 'grok-4.7' });
+    assert.equal(grokBuild.code, 'grok-4.7');
+    assert.equal(grokBuild.text, 'sonnet-4.5');
+    const opusBuild = await cursorAgent.chooseModels('subscription', { code: 'opus' });
+    assert.equal(opusBuild.code, 'opus-4.5');
+    const why = await AI.notReady(h5);
+    assert.doesNotMatch(String(why || ''), /xAI|XAI_API_KEY/i);
+
+    const teammate = AI.resolveH5({ headers: { 'x-ai-provider': 'openai', 'x-openai-key': 'sk-test', 'x-h5-model': 'opus' } });
+    assert.equal(teammate.provider, 'openai');
+    assert.equal(teammate.h5Model, null);
+    assert.equal(teammate.overrides.code, undefined);
+
     const server = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
     assert.match(server, /app\.post\('\/api\/h5'[\s\S]*AI\.resolveH5\(req\)/);
     assert.match(server, /app\.get\('\/api\/games\/:id\/themes'[\s\S]*studio\.getThemes\(ctx\(req\)/);

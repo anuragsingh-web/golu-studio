@@ -16,44 +16,34 @@ function headers() {
   if (s.xaiKey) h['x-xai-key'] = s.xaiKey;
   if (s.textModel) h['x-text-model'] = s.textModel;
   if (s.codeModel) h['x-code-model'] = s.codeModel;
-  if (s.h5Provider) h['x-h5-ai-provider'] = s.h5Provider;
+  if (s.h5Model) h['x-h5-model'] = s.h5Model;
   if (s.mock) h['x-golu-mock'] = '1';
   return h;
 }
-const H5_CHOICES = [
-  ['xai', 'Grok (xAI)'],
-  ['cursor-agent', 'Cursor'],
-  ['claude-code', 'Claude Code'],
-  ['openai', 'OpenAI'],
-  ['gemini', 'Gemini'],
-  ['anthropic', 'Anthropic'],
-];
-function h5Provider() { return settings().h5Provider || config?.h5Provider || 'xai'; }
+function h5Model() { return settings().h5Model === 'opus' ? 'opus' : 'grok-4.7'; }
 function h5PickerHtml() {
-  const current = h5Provider();
-  const need = !config?.mock && config && config.h5Provider === current && !config.h5Ready;
-  const grok = current === 'xai';
+  const provider = config?.provider || settings().provider || 'cursor-agent';
+  if (provider !== 'cursor-agent') {
+    return `<div class="h5-pick" id="h5Pick"><div class="muted small">Create HTML5 uses ${esc(PROV[provider] || provider)}, the same AI chosen for this studio. Grok 4.7 and Opus are the Cursor choices.</div></div>`;
+  }
+  const current = h5Model();
   return `<div class="h5-pick" id="h5Pick">
-    <label>Software that creates the HTML5 game
-      <select id="h5Provider">${H5_CHOICES.map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${name}${id === 'xai' ? ' (default)' : ''}</option>`).join('')}</select>
+    <label>Model that builds the HTML5 game
+      <select id="h5Model">
+        <option value="grok-4.7" ${current === 'grok-4.7' ? 'selected' : ''}>Grok 4.7 (default)</option>
+        <option value="opus" ${current === 'opus' ? 'selected' : ''}>Opus</option>
+      </select>
     </label>
-    <div class="muted small">Themes, mockups and Rate My Game keep using ${esc(PROV[config?.provider] || 'the main provider')}. Create HTML5 can use a different one.</div>
-    ${need ? `<div class="h5-need" id="h5Need">${grok ? 'No xAI key yet. Add your xAI key in Settings or in <code>.env</code> as <code>XAI_API_KEY</code>, or switch Create HTML5 to Cursor.' : esc(config.h5Reason || 'This Create HTML5 provider is not ready.')}
-      <div>${grok ? '<button type="button" class="btn ghost" id="h5AddKey">Add xAI key in Settings</button>' : '<button type="button" class="btn ghost" id="h5AddKey">Open Settings</button>'}
-      ${current !== 'cursor-agent' ? '<button type="button" class="btn ghost" id="h5UseCursor">Switch to Cursor</button>' : ''}</div></div>` : ''}
+    <div class="muted small">Runs on your Cursor subscription. No separate xAI API key.</div>
   </div>`;
 }
-async function setH5Provider(provider) {
-  localStorage.setItem(SKEY, JSON.stringify({ ...settings(), h5Provider: provider }));
-  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ h5Provider: provider }) }); } catch { /* the browser choice still applies on the next request */ }
-  await loadConfig();
+function setH5Model(model) {
+  localStorage.setItem(SKEY, JSON.stringify({ ...settings(), h5Model: model === 'opus' ? 'opus' : 'grok-4.7' }));
 }
 function bindH5Picker(onChange) {
-  const sel = $('#h5Provider');
+  const sel = $('#h5Model');
   if (!sel) return;
-  sel.onchange = async () => { await setH5Provider(sel.value); onChange?.(); };
-  if ($('#h5AddKey')) $('#h5AddKey').onclick = () => $('#settingsBtn').click();
-  if ($('#h5UseCursor')) $('#h5UseCursor').onclick = async () => { await setH5Provider('cursor-agent'); onChange?.(); };
+  sel.onchange = () => { setH5Model(sel.value); onChange?.(); };
 }
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -89,19 +79,16 @@ $('#settingsBtn').onclick = () => {
   const s = settings();
   $('#sProvider').value = s.provider || 'cursor-agent'; $('#sAnthropic').value = s.anthropicKey || ''; $('#sGemini').value = s.geminiKey || '';
   $('#sOpenai').value = s.openaiKey || ''; $('#sXai').value = s.xaiKey || '';
-  $('#sH5Provider').value = s.h5Provider || config?.h5Provider || 'xai';
   $('#sText').value = s.textModel || ''; $('#sCode').value = s.codeModel || ''; $('#sMock').checked = !!s.mock;
   $('#sStatus').textContent = config ? `Server: provider ${config.providerLabel || config.provider}${config.provider === 'cursor-agent' ? `, Cursor CLI ${config.cursorAgent?.installed ? `${config.cursorAgent.version || 'installed'}, signed in: ${config.cursorAgent.loggedIn === null ? 'unknown' : config.cursorAgent.loggedIn ? 'yes' : 'no'}` : 'not found'}` : config.provider === 'claude-code' ? `, CLI ${config.claudeCode?.installed ? `${config.claudeCode.version || 'installed'}, signed in: ${config.claudeCode.loggedIn === null ? 'unknown' : config.claudeCode.loggedIn ? 'yes' : 'no'}` : 'not found'}` : `, key ${config.keyPresent ? `present (${config.keySource})` : 'missing'}`}, headless Chrome ${config.chrome}. Models: text ${config.models.text || '-'}, code ${config.models.code || '-'}${config.models.error ? ` (model list error: ${config.models.error})` : ''}` : '';
   $('#settings').showModal();
 };
 $('#sSave').onclick = async () => {
   const provider = $('#sProvider').value;
-  const h5Provider = $('#sH5Provider').value;
-  const next = { provider, h5Provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
+  const next = { ...settings(), provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
   localStorage.setItem(SKEY, JSON.stringify(next));
   const key = provider === 'anthropic' ? next.anthropicKey : provider === 'gemini' ? next.geminiKey : provider === 'openai' ? next.openaiKey : provider === 'xai' ? next.xaiKey : '';
-  const h5Key = h5Provider === 'xai' ? next.xaiKey : h5Provider === 'openai' ? next.openaiKey : h5Provider === 'gemini' ? next.geminiKey : h5Provider === 'anthropic' ? next.anthropicKey : '';
-  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key, h5Provider, h5Key }) }); } catch { /* browser copy is saved either way */ }
+  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key }) }); } catch { /* browser copy is saved either way */ }
   toast('Settings saved on this computer');
   $('#settings').close();
   loadConfig().then(route);
@@ -423,7 +410,7 @@ async function renderGame(id) {
     const host = $('#h5PickHost');
     if (host) { host.innerHTML = h5PickerHtml(); bindH5Picker(() => createH5(idea)); }
     const box = $('#h5');
-    if (!config?.mock && config && !config.h5Ready) {
+    if (!config?.mock && config && !config.ready) {
       box.innerHTML = `<div class="note-banner">${esc(config.h5Reason || 'Create HTML5 is not ready.')}</div>`;
       return;
     }
