@@ -16,8 +16,44 @@ function headers() {
   if (s.xaiKey) h['x-xai-key'] = s.xaiKey;
   if (s.textModel) h['x-text-model'] = s.textModel;
   if (s.codeModel) h['x-code-model'] = s.codeModel;
+  if (s.h5Provider) h['x-h5-ai-provider'] = s.h5Provider;
   if (s.mock) h['x-golu-mock'] = '1';
   return h;
+}
+const H5_CHOICES = [
+  ['xai', 'Grok (xAI)'],
+  ['cursor-agent', 'Cursor'],
+  ['claude-code', 'Claude Code'],
+  ['openai', 'OpenAI'],
+  ['gemini', 'Gemini'],
+  ['anthropic', 'Anthropic'],
+];
+function h5Provider() { return settings().h5Provider || config?.h5Provider || 'xai'; }
+function h5PickerHtml() {
+  const current = h5Provider();
+  const need = !config?.mock && config && config.h5Provider === current && !config.h5Ready;
+  const grok = current === 'xai';
+  return `<div class="h5-pick" id="h5Pick">
+    <label>Software that creates the HTML5 game
+      <select id="h5Provider">${H5_CHOICES.map(([id, name]) => `<option value="${id}" ${id === current ? 'selected' : ''}>${name}${id === 'xai' ? ' (default)' : ''}</option>`).join('')}</select>
+    </label>
+    <div class="muted small">Themes, mockups and Rate My Game keep using ${esc(PROV[config?.provider] || 'the main provider')}. Create HTML5 can use a different one.</div>
+    ${need ? `<div class="h5-need" id="h5Need">${grok ? 'No xAI key yet. Add your xAI key in Settings or in <code>.env</code> as <code>XAI_API_KEY</code>, or switch Create HTML5 to Cursor.' : esc(config.h5Reason || 'This Create HTML5 provider is not ready.')}
+      <div>${grok ? '<button type="button" class="btn ghost" id="h5AddKey">Add xAI key in Settings</button>' : '<button type="button" class="btn ghost" id="h5AddKey">Open Settings</button>'}
+      ${current !== 'cursor-agent' ? '<button type="button" class="btn ghost" id="h5UseCursor">Switch to Cursor</button>' : ''}</div></div>` : ''}
+  </div>`;
+}
+async function setH5Provider(provider) {
+  localStorage.setItem(SKEY, JSON.stringify({ ...settings(), h5Provider: provider }));
+  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ h5Provider: provider }) }); } catch { /* the browser choice still applies on the next request */ }
+  await loadConfig();
+}
+function bindH5Picker(onChange) {
+  const sel = $('#h5Provider');
+  if (!sel) return;
+  sel.onchange = async () => { await setH5Provider(sel.value); onChange?.(); };
+  if ($('#h5AddKey')) $('#h5AddKey').onclick = () => $('#settingsBtn').click();
+  if ($('#h5UseCursor')) $('#h5UseCursor').onclick = async () => { await setH5Provider('cursor-agent'); onChange?.(); };
 }
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -43,7 +79,7 @@ async function loadConfig() {
     const chip = $('#providerChip');
     if (config.mock) { chip.textContent = '🧪 Demo mode (mock)'; chip.className = 'chip warn'; }
     else if (!config.ready) { chip.textContent = config.provider === 'cursor-agent' ? '⚠️ Cursor CLI: setup needed' : config.provider === 'claude-code' ? '⚠️ Claude Code: setup needed' : `⚠️ ${config.provider === 'gemini' ? 'Gemini' : (PROV[config.provider] || 'API')}: no key`; chip.className = 'chip warn'; }
-    else { chip.textContent = `✨ ${PROV[config.provider] || config.provider} · ${config.models.text}${config.models.code !== config.models.text ? ` / H5: ${config.models.code}` : ''}`; chip.className = 'chip ok'; }
+    else { chip.textContent = `✨ ${PROV[config.provider] || config.provider} · ${config.models.text}`; chip.className = 'chip ok'; }
     $('#modelList').innerHTML = (config.models.textCandidates || []).map((m) => `<option value="${esc(m)}">`).join('');
   } catch (e) { $('#providerChip').textContent = 'server offline'; }
 }
@@ -53,16 +89,19 @@ $('#settingsBtn').onclick = () => {
   const s = settings();
   $('#sProvider').value = s.provider || 'cursor-agent'; $('#sAnthropic').value = s.anthropicKey || ''; $('#sGemini').value = s.geminiKey || '';
   $('#sOpenai').value = s.openaiKey || ''; $('#sXai').value = s.xaiKey || '';
+  $('#sH5Provider').value = s.h5Provider || config?.h5Provider || 'xai';
   $('#sText').value = s.textModel || ''; $('#sCode').value = s.codeModel || ''; $('#sMock').checked = !!s.mock;
   $('#sStatus').textContent = config ? `Server: provider ${config.providerLabel || config.provider}${config.provider === 'cursor-agent' ? `, Cursor CLI ${config.cursorAgent?.installed ? `${config.cursorAgent.version || 'installed'}, signed in: ${config.cursorAgent.loggedIn === null ? 'unknown' : config.cursorAgent.loggedIn ? 'yes' : 'no'}` : 'not found'}` : config.provider === 'claude-code' ? `, CLI ${config.claudeCode?.installed ? `${config.claudeCode.version || 'installed'}, signed in: ${config.claudeCode.loggedIn === null ? 'unknown' : config.claudeCode.loggedIn ? 'yes' : 'no'}` : 'not found'}` : `, key ${config.keyPresent ? `present (${config.keySource})` : 'missing'}`}, headless Chrome ${config.chrome}. Models: text ${config.models.text || '-'}, code ${config.models.code || '-'}${config.models.error ? ` (model list error: ${config.models.error})` : ''}` : '';
   $('#settings').showModal();
 };
 $('#sSave').onclick = async () => {
   const provider = $('#sProvider').value;
-  const next = { provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
+  const h5Provider = $('#sH5Provider').value;
+  const next = { provider, h5Provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
   localStorage.setItem(SKEY, JSON.stringify(next));
   const key = provider === 'anthropic' ? next.anthropicKey : provider === 'gemini' ? next.geminiKey : provider === 'openai' ? next.openaiKey : provider === 'xai' ? next.xaiKey : '';
-  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key }) }); } catch { /* browser copy is saved either way */ }
+  const h5Key = h5Provider === 'xai' ? next.xaiKey : h5Provider === 'openai' ? next.openaiKey : h5Provider === 'gemini' ? next.geminiKey : h5Provider === 'anthropic' ? next.anthropicKey : '';
+  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key, h5Provider, h5Key }) }); } catch { /* browser copy is saved either way */ }
   toast('Settings saved on this computer');
   $('#settings').close();
   loadConfig().then(route);
@@ -209,7 +248,7 @@ async function renderGame(id) {
   <section class="step" id="stepTheme"><div class="step-head"><h2><span class="num">1</span>Pick a theme</h2><button class="btn ghost" id="moreThemes">✨ More themes</button></div><div id="themeNote" class="theme-note"></div><div id="themes" class="themes"><div class="muted">Loading themes…</div></div></section>
   <section class="step" id="stepMech"><div class="step-head"><h2><span class="num">2</span>Merge mechanics <span class="muted small" style="font-weight:500">select one or more</span></h2></div><div id="mechs" class="mechs"></div><div id="merge"></div></section>
   <section class="step" id="stepIdea"><div class="step-head"><h2><span class="num">3</span>Mockup idea</h2></div><div id="idea"><div class="muted">Pick a theme and mechanics, then tap <b>Generate Mockup Idea</b>.</div></div><div id="history"></div></section>
-  <section class="step" id="stepH5" style="display:none"><div class="step-head"><h2><span class="num">4</span>Playable H5</h2></div><div id="h5"></div></section>
+  <section class="step" id="stepH5" style="display:none"><div class="step-head"><h2><span class="num">4</span>Playable H5</h2></div><div id="h5PickHost"></div><div id="h5"></div></section>
   <div class="actionbar"><div class="actionbar-inner"><div class="sel-summary" id="selSummary"></div><button class="btn primary" id="genBtn">🎨 Generate Mockup Idea</button></div></div>`;
   bindTilt(app);
 
@@ -358,6 +397,7 @@ async function renderGame(id) {
           <dt>Win / lose</dt><dd>${esc(c.win_lose || '')}</dd>
           <dt>Inputs</dt><dd>${esc(idea.theme?.name)} · ${idea.mechanics.map((m) => esc(m.name)).join(' + ')} <span class="muted small">(${esc(idea.model)})</span></dd>
         </dl>
+        ${h5PickerHtml()}
         <div class="idea-actions"><button class="btn ghost" id="newBtn">🔄 Present new</button><button class="btn cyan" id="h5Btn">🎮 Create H5</button></div>
       </div></div>`;
     let slideT = null;
@@ -372,6 +412,7 @@ async function renderGame(id) {
     document.querySelectorAll('#idea .tab').forEach((t) => (t.onclick = () => setMode(t.dataset.m)));
     setMode(modeNow);
     $('#newBtn').onclick = () => generate(true);
+    bindH5Picker(() => showIdea(idea));
     $('#h5Btn').onclick = () => createH5(idea);
     api(`/api/ideas/${idea.id}`).then((full) => { if (full.builds?.length) showBuild(full.builds[0], full.builds); else $('#stepH5').style.display = 'none'; }).catch(() => {});
   }
@@ -379,7 +420,14 @@ async function renderGame(id) {
   // H5
   async function createH5(idea) {
     $('#stepH5').style.display = ''; $('#stepH5').scrollIntoView({ behavior: 'smooth' });
-    const box = $('#h5'); box.innerHTML = '<div class="muted">Starting build…</div>';
+    const host = $('#h5PickHost');
+    if (host) { host.innerHTML = h5PickerHtml(); bindH5Picker(() => createH5(idea)); }
+    const box = $('#h5');
+    if (!config?.mock && config && !config.h5Ready) {
+      box.innerHTML = `<div class="note-banner">${esc(config.h5Reason || 'Create HTML5 is not ready.')}</div>`;
+      return;
+    }
+    box.innerHTML = '<div class="muted">Starting build…</div>';
     $('#h5Btn').disabled = true;
     try {
       const { jobId } = await api('/api/h5', { method: 'POST', body: { ideaId: idea.id } });
@@ -398,6 +446,8 @@ async function renderGame(id) {
       <div class="idea-actions"><a class="btn cyan" href="${b.url}" target="_blank">▶ Play full screen</a><a class="btn ghost" href="${b.zip}">⬇ Download .zip</a><button class="btn ghost" id="rebuild">🔁 Rebuild</button></div>
       <p class="muted small" style="margin-top:16px">Saved to <code>games/${esc(b.slug)}/index.html</code> (single HTML with embedded SVG art; assets also in <code>assets/</code>).</p>
       ${all.length > 1 ? `<div class="muted small">Other builds: ${all.slice(1).map((x) => `<a href="${x.url}" target="_blank" style="color:#8be9ff">${esc(x.slug)}</a>`).join(', ')}</div>` : ''}</div></div>`;
+    const host = $('#h5PickHost');
+    if (host) { host.innerHTML = h5PickerHtml(); bindH5Picker(() => {}); }
     $('#rebuild').onclick = () => createH5(history.find((h) => h.id === b.ideaId) || { id: b.ideaId });
   }
 

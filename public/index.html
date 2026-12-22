@@ -37,6 +37,16 @@
         <option value="anthropic">Anthropic API key</option>
       </select>
     </label>
+    <label>Create HTML5 provider
+      <select id="sH5Provider">
+        <option value="xai">Grok (xAI) — default for Create HTML5</option>
+        <option value="cursor-agent">Cursor subscription via Cursor CLI</option>
+        <option value="claude-code">Claude subscription via Claude Code CLI</option>
+        <option value="openai">OpenAI API key</option>
+        <option value="gemini">Google Gemini API key</option>
+        <option value="anthropic">Anthropic API key</option>
+      </select>
+    </label>
     <label>Grok (xAI) API key <input id="sXai" type="password" autocomplete="off" placeholder="leave blank to keep the .env key"></label>
     <label>OpenAI API key <input id="sOpenai" type="password" autocomplete="off" placeholder="sk-… leave blank to keep the .env key"></label>
     <label>Anthropic API key <span class="muted small">(only for the Anthropic provider)</span><input id="sAnthropic" type="password" autocomplete="off" placeholder="sk-ant-… (leave blank to use .env)"></label>

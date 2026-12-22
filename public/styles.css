@@ -88,6 +88,11 @@ h1.page{font-size:30px;margin:8px 0 4px;font-weight:900}.page-sub{color:var(--mu
 .concept h2{font-size:30px;margin:0;font-weight:900;background:linear-gradient(90deg,#fff,#ffd6f0);-webkit-background-clip:text;background-clip:text;color:transparent}.concept .tag{color:#ffb8dd;font-weight:600;margin:4px 0 14px}
 .kv{display:grid;grid-template-columns:150px 1fr;gap:10px 18px;font-size:14px;line-height:1.55}.kv dt{color:var(--muted);font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.6px;padding-top:3px}.kv dd{margin:0}.kv ol{margin:0;padding-left:18px}
 .idea-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}
+.h5-pick{display:flex;flex-direction:column;gap:8px;margin-top:16px;padding:12px 14px;border-radius:16px;background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.28)}
+.h5-pick label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#d7f7ff}
+.h5-pick select{background:#0b0f22;border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);font:inherit}
+.h5-need{font-size:13px;line-height:1.45;color:#ffe7b3}
+.h5-need .btn{padding:7px 12px;font-size:12px;margin:6px 6px 0 0}
 .history{display:flex;gap:12px;overflow-x:auto;padding:6px 2px 10px;margin-top:20px}.hist{flex:0 0 auto;width:120px;cursor:pointer;opacity:.75;transition:.2s}.hist:hover,.hist.on{opacity:1}.hist img{width:120px;height:180px;object-fit:cover;border-radius:14px;border:2px solid transparent;background:#111}.hist.on img{border-color:var(--a2)}.hist div{font-size:11px;margin-top:4px;color:#c9cff5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .progress{display:flex;flex-direction:column;gap:10px;max-width:560px}.pstep{display:flex;gap:12px;align-items:center;font-size:14px;color:var(--muted)}.pstep .dot{width:22px;height:22px;border-radius:50%;border:2px solid #3a4170;display:grid;place-items:center;font-size:12px;flex:0 0 auto}
 .pstep.active{color:#fff}.pstep.active .dot{border-color:var(--a2);border-top-color:transparent;animation:spin 1s linear infinite}.pstep.done{color:#cfe}.pstep.done .dot{background:var(--good);border-color:var(--good);color:#04220f}.pstep.error{color:var(--bad)}.pstep.error .dot{border-color:var(--bad)}

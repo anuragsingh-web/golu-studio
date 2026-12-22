@@ -238,6 +238,40 @@ test('a failed image call does not fail art; Cursor stays on SVG', async () => {
   } finally { net.restore(); xai.clearCache(); }
 });
 
+test('Create HTML5 defaults to Grok while other AI steps stay on Cursor', () => {
+  const prev = { AI_PROVIDER: process.env.AI_PROVIDER, H5_AI_PROVIDER: process.env.H5_AI_PROVIDER, MOCK: process.env.MOCK, XAI_API_KEY: process.env.XAI_API_KEY };
+  delete process.env.AI_PROVIDER;
+  delete process.env.H5_AI_PROVIDER;
+  delete process.env.MOCK;
+  delete process.env.XAI_API_KEY;
+  try {
+    const main = AI.resolve({ headers: {} });
+    const h5 = AI.resolveH5({ headers: {} });
+    assert.equal(main.provider, 'cursor-agent');
+    assert.equal(h5.provider, 'xai');
+    assert.equal(h5.key, '');
+    const switched = AI.resolveH5({ headers: { 'x-h5-ai-provider': 'cursor-agent', 'x-ai-provider': 'openai' } });
+    assert.equal(switched.provider, 'cursor-agent');
+    assert.equal(AI.resolve({ headers: { 'x-h5-ai-provider': 'cursor-agent' } }).provider, 'cursor-agent');
+    process.env.H5_AI_PROVIDER = 'openai';
+    assert.equal(AI.resolveH5({ headers: {} }).provider, 'openai');
+    assert.equal(AI.resolveH5({ headers: { 'x-h5-ai-provider': 'cursor-agent' } }).provider, 'cursor-agent');
+    assert.equal(AI.resolve({ headers: {} }).provider, 'cursor-agent');
+    const server = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(server, /app\.post\('\/api\/h5'[\s\S]*AI\.resolveH5\(req\)/);
+    assert.match(server, /app\.get\('\/api\/games\/:id\/themes'[\s\S]*studio\.getThemes\(ctx\(req\)/);
+    assert.match(server, /app\.post\('\/api\/ideas'[\s\S]*const ai = ctx\(req\)/);
+    assert.match(server, /app\.post\('\/api\/rate'[\s\S]*const ai = ctx\(req\)/);
+    const autopilot = fs.readFileSync(require('path').join(__dirname, '..', 'lib', 'autopilot.js'), 'utf8');
+    assert.match(autopilot, /AI\.client\(AI\.resolve\(\{ headers: \{\} \}\)\)/);
+    assert.doesNotMatch(autopilot, /resolveH5/);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+});
+
 test('provider choice is detected, and a bad sheet is a note rather than a raw error', async () => {
   assert.equal(setup.recommend({ installed: true, loggedIn: true }, { installed: true, loggedIn: true }), 'cursor-agent');
   assert.equal(setup.recommend({ installed: true, loggedIn: false }, { installed: true, loggedIn: true }), 'claude-code');
