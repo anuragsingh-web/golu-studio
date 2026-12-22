@@ -11,3 +11,4 @@ data/rated_games.json
 # Local Create H5 builds from `npm start` (repo root only).
 # Kept nightly games live in gallery/games/ and must stay tracked.
 /games/
+data/install.json

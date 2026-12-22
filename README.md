@@ -9,7 +9,7 @@ A local game-ideation studio:
 3. **Merge mechanics**: multi-select from the original mechanic plus 17 more (Sorting, Pathfinding, Merge, Match-3, Tile/Block, Physics stacking, Idle, Runner, Tower defense, Bubble shooter, Screw/Bolt, Parking/Traffic jam, Draw-to-solve, Hidden object, Word, Rhythm, Logic). Each one shows the icons of games on the shelf that use it, plus well-known reference titles. Pick 2 or more to see an animated "merging" view and an AI-written fused concept.
 4. **Generate Mockup Idea**: a full concept (title, hook, core loop, how the mechanics merge, art direction, progression, monetization) plus an **animated gameplay mockup** (self-contained HTML/SVG/CSS). The app records it in headless Chrome and turns it into a **GIF**. It also keeps a still image and a frame slideshow.
 5. **Present new**: a different idea under the same constraints. Earlier ideas are sent to the AI so it avoids repeating them, and the idea history is saved per game.
-6. **Create H5**: the AI draws SVG art (background, sprites, app icon) and writes a complete single-file HTML5 canvas game. The app then loads it in headless Chrome, taps around, catches JS errors and blank screens, and sends any problems back to the AI to fix (up to 3 rounds). You can play the result in the app, open it full screen or download it as a .zip.
+6. **Create H5**: on Cursor, Grok 4.7 writes the playable game by default. The selector on that screen can switch the build to Opus. Both run through the Cursor CLI, with no separate xAI API key. If the main provider is not Cursor, Create HTML5 uses that provider. Themes, mockups and Rate My Game keep using the main provider (Cursor unless you picked another). **Upload Idea** (`#/upload-idea`) builds the same kind of playable game from a typed idea or a `.txt`, `.md`, or `.json` file, with an optional reference image, without picking a shelf game first. The app then loads it in headless Chrome, taps around, catches JS errors and blank screens, and sends any problems back to the AI to fix (up to 3 rounds). You can play the result in the app, open it full screen or download it as a .zip.
 
 7. **⭐ Rate My Game** (header button, `#/rate`): upload anything (gameplay video, screenshots, an HTML or zipped H5 build, APK/IPA, pitch PDF, docx/pptx, text) and get a rating with **Pintu's scoring v2 (18 Nov 2026)**. Golu extracts what the AI can use, the AI judges each pillar, and the score is **computed in code** with Pintu's weights, borrow rules and caps. Every rating goes into a **catalogue** (`#/rated`) that shows how many games have been rated, each one's score and a one-line reason, sortable by date or score; tap an entry for the full report, or delete it.
 
@@ -52,6 +52,36 @@ npm start            # opens http://localhost:5173
 ```
 
 By default Golu uses **your Cursor subscription** through the Cursor CLI, running Claude models, so you don't need an API key. See below. If you have a Claude Pro/Max plan instead, switch the provider to Claude Code in ⚙️ Settings. API keys still work if you have one: pick the provider in ⚙️ Settings or set it in `.env`.
+
+## Share with a teammate
+
+Teammates run Golu Studio on **their own computer**, with **their own AI**. Themes, mockups, merge ideas and Create H5 never call the owner's keys, and nothing is billed to the owner. The nightly gallery on GitHub Actions is separate and stays on the owner's Cursor key.
+
+Send one of these. It installs Node 18+ if it is missing, downloads this repo (`main`), runs `npm install`, starts fetching store icons, adds a launcher, starts the app and opens the browser.
+
+**macOS or Linux** (Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/anuragsingh-web/golu-studio/main/scripts/install.sh | bash
+```
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/anuragsingh-web/golu-studio/main/scripts/install.ps1 | iex
+```
+
+The app lands in `~/GoluStudio` (Windows: `%USERPROFILE%\GoluStudio`).
+
+**First run.** The browser opens on **Pick your AI**. Golu looks for the Cursor CLI signed in (preferred, their Cursor subscription) and then Claude Code (their Claude Pro/Max plan). If neither is signed in, they pick Grok (xAI), OpenAI, Google Gemini or Anthropic and paste their own key. The key is checked with a short test call and saved only in `.env` on that computer (file mode `0600` on macOS and Linux). It is not uploaded anywhere else. The screen also says, in plain words, that the work runs locally on their AI. Demo mode is there if they want to click through with no key.
+
+**Chrome.** The installer looks for Chrome, Edge or Chromium (the same search the app uses for GIFs and playable-game checks). If none is installed it says so and continues. The shelf and the AI picker still work. Install Chrome, or set `CHROME_PATH` in `.env`, before generating mockup GIFs or H5 games.
+
+**Update.** Run the same command again. It pulls the latest `main` and runs `npm install`. It does not wipe `.env`, generated games (`games/`), ideas, the Rate My Game catalogue, cached icons or the AI they already picked.
+
+**Start it next time.** macOS/Linux: `~/GoluStudio/golu-studio.sh` (or `golu-studio` once `~/.local/bin` is on `PATH`). A double-clickable `golu-studio.command` sits in the install folder. Windows: the **Golu Studio** shortcut on the Desktop, or `Golu Studio.cmd` in the install folder. Switch AI later from ⚙️ Settings or the Pick your AI screen (`#/setup`).
+
+Pintu's ratings sync from the shared Google Sheet on their machine. If the sheet is not publicly readable, the shelf keeps the copy that came with the app and shows a short note instead of an error.
 
 ## Using your Cursor subscription (default), no API key
 
@@ -117,8 +147,10 @@ No AI set up yet? Click **Try demo mode** on the home screen, or run `npm run mo
 | Claude subscription via Claude Code | `claude` CLI signed in, choose it in Settings (`AI_PROVIDER=claude-code`) | `sonnet` for text, mockups and art; `opus` for H5 code (falls back to `sonnet`) |
 | Anthropic API | `ANTHROPIC_API_KEY` + choose "Anthropic API key" in Settings (or `AI_PROVIDER=anthropic`) | Picked automatically from `GET /v1/models`. Text, themes, mockups and SVG art use the newest **Sonnet**. H5 code uses the newest **Opus** (if it's within ~90 days of the newest Sonnet), otherwise Sonnet. You can override this in Settings or with `ANTHROPIC_TEXT_MODEL` / `ANTHROPIC_CODE_MODEL`. |
 | Google Gemini (optional) | `GEMINI_API_KEY` + `AI_PROVIDER=gemini`, or pick it in Settings | Newest Gemini Pro from the models list. It uses the same SVG/HTML pipeline. |
+| **Grok (xAI)** | `XAI_API_KEY` + `AI_PROVIDER=xai`. OpenAI-compatible API at `https://api.x.ai/v1` | `grok-4.7` for text and H5 code (or the newest Grok text model on the key). Images use `grok-imagine-image-2.0` when that call works, otherwise the same SVG art path as Claude. |
+| **OpenAI** | `OPENAI_API_KEY` + `AI_PROVIDER=openai` | `gpt-6.2-sol` for text, `gpt-6.2-astra` for H5 code, `gpt-image-2.6-flare` for pictures (or whatever `/v1/models` lists). If image generation fails, art falls back to SVG. |
 
-Claude can't output raster images, so all visuals are vector: theme previews are SVG, mockups are animated HTML, GIFs are captured from that HTML, and game art is SVG embedded as data URIs.
+Claude can't output raster images, so those visuals are vector: theme previews are SVG, mockups are animated HTML, GIFs are captured from that HTML, and game art is SVG embedded as data URIs. Grok and OpenAI try their image models for H5 art and use that same SVG path when image generation isn't available. xAI only accepts a reference screenshot as a public `https` URL, so a local mockup image is described in the prompt instead of attached. Override models with `XAI_TEXT_MODEL`, `XAI_CODE_MODEL`, `XAI_IMAGE_MODEL`, `OPENAI_TEXT_MODEL`, `OPENAI_CODE_MODEL`, `OPENAI_IMAGE_MODEL`.
 
 ## Nightly autopilot and gallery
 

@@ -8,6 +8,8 @@ const { readRatings, getGame } = require('./lib/data');
 const ratingsSync = require('./lib/sync-ratings');
 const { mechanicsFor } = require('./lib/mechanics');
 const AI = require('./lib/ai');
+const setup = require('./lib/setup');
+const { upsertEnv } = require('./lib/env');
 const studio = require('./lib/studio');
 const { createJob, getJob } = require('./lib/jobs');
 const browser = require('./lib/browser');
@@ -57,9 +59,34 @@ app.get('/api/config', wrap(async (req, res) => {
   const c = AI.resolve(req);
   const m = await AI.models(c);
   const fresh = { fresh: req.query.fresh === '1' };
-  const cc = c.provider === 'claude-code' && !c.mock ? await require('./lib/claude-code').status(fresh) : null;
-  const ca = c.provider === 'cursor-agent' && !c.mock ? await require('./lib/cursor-agent').status(fresh) : null;
-  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: req.headers['x-anthropic-key'] || req.headers['x-gemini-key'] ? 'browser' : c.key ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY } });
+  const h5 = AI.resolveH5(req);
+  const h5Why = await AI.notReady(h5);
+  const needClaude = !c.mock && (c.provider === 'claude-code' || h5.provider === 'claude-code');
+  const needCursor = !c.mock && (c.provider === 'cursor-agent' || h5.provider === 'cursor-agent');
+  const cc = needClaude ? await require('./lib/claude-code').status(fresh) : null;
+  const ca = needCursor ? await require('./lib/cursor-agent').status(fresh) : null;
+  res.json({ provider: c.provider, providerLabel: AI.LABEL[c.provider], mock: c.mock, ready: !(await AI.notReady(c)), claudeCode: cc, cursorAgent: ca, keyPresent: AI.isCli(c.provider) ? true : !!c.key, keySource: AI.browserKeySent(req) ? 'browser' : c.key && c.key !== 'subscription' ? 'server env/.env' : null, models: m, chrome: browser.chromePath() ? 'found' : 'missing', envProviders: { anthropic: !!process.env.ANTHROPIC_API_KEY, gemini: !!process.env.GEMINI_API_KEY, openai: !!process.env.OPENAI_API_KEY, xai: !!process.env.XAI_API_KEY }, h5Provider: h5.provider, h5ProviderLabel: AI.LABEL[h5.provider], h5Model: h5.h5Model, h5Ready: !h5Why, h5Reason: h5Why, h5KeyPresent: AI.isCli(h5.provider) ? true : !!h5.key });
+}));
+
+app.get('/api/setup', wrap(async (req, res) => res.json(await setup.detect({ fresh: req.query.fresh === '1' }))));
+app.post('/api/setup/test', wrap(async (req, res) => {
+  const provider = String(req.body?.provider || '').toLowerCase();
+  const key = String(req.body?.key || '');
+  res.json(await AI.validateKey(provider, key));
+}));
+app.post('/api/setup', wrap(async (req, res) => {
+  const body = req.body || {};
+  const provider = String(body.provider || '').toLowerCase();
+  const useMock = !!body.mock;
+  if (!useMock && !AI.PROVIDERS.includes(provider)) throw Object.assign(new Error('Pick an AI provider.'), { status: 400 });
+  const updates = {};
+  if (AI.PROVIDERS.includes(provider)) updates.AI_PROVIDER = provider;
+  const key = String(body.key || '').trim();
+  if (key && AI.KEY_ENV[provider]) updates[AI.KEY_ENV[provider]] = key;
+  if (body.complete) updates.MOCK = useMock ? '1' : '';
+  if (Object.keys(updates).length) upsertEnv(__dirname, updates);
+  if (body.complete) setup.markComplete({ provider: useMock ? 'mock' : provider });
+  res.json({ ok: true, provider: updates.AI_PROVIDER || provider || null, mock: process.env.MOCK === '1' });
 }));
 
 app.get('/api/games/:id/themes', wrap(async (req, res) => {
@@ -86,8 +113,42 @@ app.post('/api/ideas', wrap(async (req, res) => {
   const job = createJob('idea', ['Design concept', 'Draw animated mockup', 'Capture frames (headless Chrome)', 'Encode GIF'], (api) => studio.ideaJob(api, ai, { game, theme: req.body.theme, mechanics: req.body.mechanics, previous: req.body.previous || [], baseUrl: BASE }));
   res.json({ jobId: job.id });
 }));
+app.post('/api/upload-idea', (req, res, next) => {
+  if (!(req.headers['content-type'] || '').includes('multipart/form-data')) return next();
+  ideaUpload.fields([{ name: 'ideaFile', maxCount: 1 }, { name: 'reference', maxCount: 1 }])(req, res, (err) => {
+    if (err) return res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'That file is too large (8 MB limit).' : err.message });
+    next();
+  });
+}, wrap(async (req, res) => {
+  const files = req.files || {};
+  const ideaFile = files.ideaFile?.[0];
+  const reference = files.reference?.[0];
+  let fileText = '';
+  if (ideaFile) {
+    const name = ideaFile.originalname || '';
+    if (!/\.(txt|md|json)$/i.test(name)) { cleanupUpload(files); throw Object.assign(new Error('Idea files must be .txt, .md, or .json.'), { status: 400 }); }
+    fileText = fs.readFileSync(ideaFile.path, 'utf8');
+  }
+  const parsed = studio.ideaTextFromUpload({ title: req.body?.title, idea: req.body?.idea, fileText, fileName: ideaFile?.originalname });
+  let image = null;
+  if (reference) {
+    const name = reference.originalname || '';
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) { cleanupUpload(files); throw Object.assign(new Error('Reference images must be .png, .jpg, or .webp.'), { status: 400 }); }
+    const mime = /\.png$/i.test(name) ? 'image/png' : /\.webp$/i.test(name) ? 'image/webp' : 'image/jpeg';
+    image = { mime, data: fs.readFileSync(reference.path).toString('base64') };
+  } else if (req.body?.image?.data) {
+    image = { mime: String(req.body.image.mime || 'image/png'), data: String(req.body.image.data) };
+  }
+  cleanupUpload(files);
+  if (!parsed.idea) throw Object.assign(new Error('Type a game idea, or upload a .txt, .md, or .json idea file.'), { status: 400 });
+  const ai = AI.client(AI.resolveH5(req));
+  const why = await ai.notReady();
+  if (why) return res.status(401).json({ error: why, provider: ai.ctx.provider, h5Model: ai.ctx.h5Model || null });
+  const job = createJob('upload-h5', ['Read your idea', 'Draw SVG art assets', 'Write game code', 'Validate in headless Chrome (auto-fix)', 'Package'], (api) => studio.uploadIdeaJob(api, ai, { title: parsed.title, idea: parsed.idea, image, baseUrl: BASE }));
+  res.json({ jobId: job.id, provider: ai.ctx.provider, h5Model: ai.ctx.h5Model || null });
+}));
 app.post('/api/h5', wrap(async (req, res) => {
-  const ai = ctx(req); const idea = studio.getIdea(req.body.ideaId);
+  const ai = AI.client(AI.resolveH5(req)); const idea = studio.getIdea(req.body.ideaId);
   if (!idea) throw Object.assign(new Error('Idea not found'), { status: 404 });
   { const why = await ai.notReady(); if (why) throw Object.assign(new Error(why), { status: 401 }); }
   const job = createJob('h5', ['Draw SVG art assets', 'Write game code', 'Validate in headless Chrome (auto-fix)', 'Package'], (api) => studio.h5Job(api, ai, { idea, baseUrl: BASE }));
@@ -99,7 +160,9 @@ const multer = require('multer');
 const RATE_MAX_MB = Number(process.env.RATE_MAX_MB || 2048);
 const incoming = path.join(rate.RATED_DIR, '.incoming'); fs.mkdirSync(incoming, { recursive: true });
 const upload = multer({ dest: incoming, limits: { fileSize: RATE_MAX_MB * 1024 * 1024, files: 30, fieldSize: 2 * 1024 * 1024 } });
+const ideaUpload = multer({ dest: incoming, limits: { fileSize: 8 * 1024 * 1024, files: 2, fieldSize: 200 * 1024 } });
 const cleanupIncoming = (files) => (files || []).forEach((f) => fs.rm(f.path, { force: true }, () => {}));
+const cleanupUpload = (files) => Object.values(files || {}).flat().forEach((f) => fs.rm(f.path, { force: true }, () => {}));
 app.get('/api/rated', wrap(async (_req, res) => res.json(rate.listRated())));
 app.get('/api/rated/:id', wrap(async (req, res) => { const r = rate.getReport(req.params.id); if (!r) return res.status(404).json({ error: 'Rating not found' }); res.json(r); }));
 app.delete('/api/rated/:id', wrap(async (req, res) => res.json(rate.deleteRated(req.params.id))));

@@ -5,16 +5,45 @@ const app = $('#app');
 
 // ---------- settings / API ----------
 const SKEY = 'golu.settings';
+const PROV = { 'cursor-agent': 'Cursor', 'claude-code': 'Claude subscription', anthropic: 'Anthropic API', gemini: 'Gemini', openai: 'OpenAI', xai: 'Grok' };
 const settings = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch { return {}; } };
 function headers() {
   const s = settings(), h = { 'content-type': 'application/json' };
   if (s.provider) h['x-ai-provider'] = s.provider;
   if (s.anthropicKey) h['x-anthropic-key'] = s.anthropicKey;
   if (s.geminiKey) h['x-gemini-key'] = s.geminiKey;
+  if (s.openaiKey) h['x-openai-key'] = s.openaiKey;
+  if (s.xaiKey) h['x-xai-key'] = s.xaiKey;
   if (s.textModel) h['x-text-model'] = s.textModel;
   if (s.codeModel) h['x-code-model'] = s.codeModel;
+  if (s.h5Model) h['x-h5-model'] = s.h5Model;
   if (s.mock) h['x-golu-mock'] = '1';
   return h;
+}
+function h5Model() { return settings().h5Model === 'opus' ? 'opus' : 'grok-4.7'; }
+function h5PickerHtml() {
+  const provider = config?.provider || settings().provider || 'cursor-agent';
+  if (provider !== 'cursor-agent') {
+    return `<div class="h5-pick" id="h5Pick"><div class="muted small">Create HTML5 uses ${esc(PROV[provider] || provider)}, the same AI chosen for this studio. Grok 4.7 and Opus are the Cursor choices.</div></div>`;
+  }
+  const current = h5Model();
+  return `<div class="h5-pick" id="h5Pick">
+    <label>Model that builds the HTML5 game
+      <select id="h5Model">
+        <option value="grok-4.7" ${current === 'grok-4.7' ? 'selected' : ''}>Grok 4.7 (default)</option>
+        <option value="opus" ${current === 'opus' ? 'selected' : ''}>Opus</option>
+      </select>
+    </label>
+    <div class="muted small">Runs on your Cursor subscription. No separate xAI API key.</div>
+  </div>`;
+}
+function setH5Model(model) {
+  localStorage.setItem(SKEY, JSON.stringify({ ...settings(), h5Model: model === 'opus' ? 'opus' : 'grok-4.7' }));
+}
+function bindH5Picker(onChange) {
+  const sel = $('#h5Model');
+  if (!sel) return;
+  sel.onchange = () => { setH5Model(sel.value); onChange?.(); };
 }
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { ...headers(), ...(opts.headers || {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -39,8 +68,8 @@ async function loadConfig() {
     config = await api('/api/config');
     const chip = $('#providerChip');
     if (config.mock) { chip.textContent = '🧪 Demo mode (mock)'; chip.className = 'chip warn'; }
-    else if (!config.ready) { chip.textContent = config.provider === 'cursor-agent' ? '⚠️ Cursor CLI: setup needed' : config.provider === 'claude-code' ? '⚠️ Claude Code: setup needed' : `⚠️ ${config.provider === 'gemini' ? 'Gemini' : 'Anthropic API'}: no key`; chip.className = 'chip warn'; }
-    else { chip.textContent = `✨ ${config.provider === 'cursor-agent' ? 'Cursor' : config.provider === 'claude-code' ? 'Claude subscription' : config.provider === 'gemini' ? 'Gemini' : 'Anthropic API'} · ${config.models.text}${config.models.code !== config.models.text ? ` / H5: ${config.models.code}` : ''}`; chip.className = 'chip ok'; }
+    else if (!config.ready) { chip.textContent = config.provider === 'cursor-agent' ? '⚠️ Cursor CLI: setup needed' : config.provider === 'claude-code' ? '⚠️ Claude Code: setup needed' : `⚠️ ${config.provider === 'gemini' ? 'Gemini' : (PROV[config.provider] || 'API')}: no key`; chip.className = 'chip warn'; }
+    else { chip.textContent = `✨ ${PROV[config.provider] || config.provider} · ${config.models.text}`; chip.className = 'chip ok'; }
     $('#modelList').innerHTML = (config.models.textCandidates || []).map((m) => `<option value="${esc(m)}">`).join('');
   } catch (e) { $('#providerChip').textContent = 'server offline'; }
 }
@@ -49,17 +78,33 @@ async function loadConfig() {
 $('#settingsBtn').onclick = () => {
   const s = settings();
   $('#sProvider').value = s.provider || 'cursor-agent'; $('#sAnthropic').value = s.anthropicKey || ''; $('#sGemini').value = s.geminiKey || '';
+  $('#sOpenai').value = s.openaiKey || ''; $('#sXai').value = s.xaiKey || '';
   $('#sText').value = s.textModel || ''; $('#sCode').value = s.codeModel || ''; $('#sMock').checked = !!s.mock;
   $('#sStatus').textContent = config ? `Server: provider ${config.providerLabel || config.provider}${config.provider === 'cursor-agent' ? `, Cursor CLI ${config.cursorAgent?.installed ? `${config.cursorAgent.version || 'installed'}, signed in: ${config.cursorAgent.loggedIn === null ? 'unknown' : config.cursorAgent.loggedIn ? 'yes' : 'no'}` : 'not found'}` : config.provider === 'claude-code' ? `, CLI ${config.claudeCode?.installed ? `${config.claudeCode.version || 'installed'}, signed in: ${config.claudeCode.loggedIn === null ? 'unknown' : config.claudeCode.loggedIn ? 'yes' : 'no'}` : 'not found'}` : `, key ${config.keyPresent ? `present (${config.keySource})` : 'missing'}`}, headless Chrome ${config.chrome}. Models: text ${config.models.text || '-'}, code ${config.models.code || '-'}${config.models.error ? ` (model list error: ${config.models.error})` : ''}` : '';
   $('#settings').showModal();
 };
-$('#sSave').onclick = () => {
-  localStorage.setItem(SKEY, JSON.stringify({ provider: $('#sProvider').value, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked }));
-  toast('Settings saved'); loadConfig().then(route);
+$('#sSave').onclick = async () => {
+  const provider = $('#sProvider').value;
+  const next = { ...settings(), provider, anthropicKey: $('#sAnthropic').value.trim(), geminiKey: $('#sGemini').value.trim(), openaiKey: $('#sOpenai').value.trim(), xaiKey: $('#sXai').value.trim(), textModel: $('#sText').value.trim(), codeModel: $('#sCode').value.trim(), mock: $('#sMock').checked };
+  localStorage.setItem(SKEY, JSON.stringify(next));
+  const key = provider === 'anthropic' ? next.anthropicKey : provider === 'gemini' ? next.geminiKey : provider === 'openai' ? next.openaiKey : provider === 'xai' ? next.xaiKey : '';
+  try { await fetch('/api/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider, key }) }); } catch { /* browser copy is saved either way */ }
+  toast('Settings saved on this computer');
+  $('#settings').close();
+  loadConfig().then(route);
 };
+$('#sPick').onclick = () => { $('#settings').close(); location.hash = '#/setup'; };
 
 // ---------- data ----------
 let ratings = null;
+let syncNote = '';
+function showSyncNote(note) {
+  syncNote = note || '';
+  const banner = $('#syncNote');
+  if (!banner) return;
+  banner.hidden = !syncNote;
+  banner.textContent = syncNote;
+}
 async function loadRatings() {
   ratings = await api('/api/games');
   const d = ratings.meta;
@@ -67,6 +112,7 @@ async function loadRatings() {
   try {
     const sync = await api('/api/sync-status');
     if (sync.lastSuccessAt) line += ` · Ratings synced ${fmtIST(sync.lastSuccessAt)}`;
+    showSyncNote(sync.note || '');
   } catch { /* keep the ratings line even if sync status is unavailable */ }
   $('#dataInfo').textContent = line;
   return ratings;
@@ -121,7 +167,7 @@ function setupCard() {
       <div class="setup-actions"><button class="btn ghost" id="ccRecheck">🔄 Re-check</button><button class="btn primary" id="ccTest" data-p="claude-code" ${cc.installed ? '' : 'disabled'}>⚡ Test</button><button class="btn ghost" id="tryDemo">Try demo mode</button><button class="btn ghost" id="addKey">Use an API key instead</button></div>
       <div id="ccResult" class="muted small"></div></div>`;
   }
-  return `<div class="err" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">🔑 No ${config.provider === 'gemini' ? 'Gemini' : 'Anthropic'} API key yet. You can browse, but themes, mockups and H5 builds need one. <span><button class="btn primary" id="addKey" style="padding:8px 14px;font-size:13px">Add key</button> <button class="btn ghost" id="tryDemo" style="padding:8px 14px;font-size:13px">Try demo mode</button></span></div>`;
+  return `<div class="err" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">🔑 No ${esc(PROV[config.provider] || 'API')} key yet. You can browse, but themes, mockups and H5 builds need one. <span><button class="btn primary" id="addKey" style="padding:8px 14px;font-size:13px">Add key</button> <button class="btn ghost" id="tryDemo" style="padding:8px 14px;font-size:13px">Try demo mode</button></span></div>`;
 }
 function bindSetupCard() {
   const r = $('#ccRecheck'); if (!r) return;
@@ -141,9 +187,11 @@ async function renderHome() {
   const cats = ['All', ...(ratings.meta.categories || [])];
   app.innerHTML = `
     <h1 class="page">The Shelf</h1><p class="page-sub">Games fetched by Chotu, rated by Pintu. Ranked by overall score (avg of performance & theme). Tap a game to start a spin-off.</p>
+    <div id="syncNote" class="note-banner" ${syncNote ? '' : 'hidden'}>${esc(syncNote)}</div>
     <div class="toolbar"><div class="pills">${cats.map((c) => `<button class="pill ${c === homeState.cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>
     <label class="search">🔎<input id="q" placeholder="Search games, developers, genres…" value="${esc(homeState.q)}"></label></div>
     ${setupCard()}
+    <p class="page-sub"><a class="btn ghost idea-btn" href="#/upload-idea">Upload Idea → Create HTML5</a> Build a playable game from your own idea, without picking a shelf game first.</p>
     <div id="shelf"></div>`;
   app.querySelectorAll('.pill').forEach((b) => (b.onclick = () => { homeState.cat = b.dataset.cat; renderHome(); }));
   bindSetupCard();
@@ -188,7 +236,7 @@ async function renderGame(id) {
   <section class="step" id="stepTheme"><div class="step-head"><h2><span class="num">1</span>Pick a theme</h2><button class="btn ghost" id="moreThemes">✨ More themes</button></div><div id="themeNote" class="theme-note"></div><div id="themes" class="themes"><div class="muted">Loading themes…</div></div></section>
   <section class="step" id="stepMech"><div class="step-head"><h2><span class="num">2</span>Merge mechanics <span class="muted small" style="font-weight:500">select one or more</span></h2></div><div id="mechs" class="mechs"></div><div id="merge"></div></section>
   <section class="step" id="stepIdea"><div class="step-head"><h2><span class="num">3</span>Mockup idea</h2></div><div id="idea"><div class="muted">Pick a theme and mechanics, then tap <b>Generate Mockup Idea</b>.</div></div><div id="history"></div></section>
-  <section class="step" id="stepH5" style="display:none"><div class="step-head"><h2><span class="num">4</span>Playable H5</h2></div><div id="h5"></div></section>
+  <section class="step" id="stepH5" style="display:none"><div class="step-head"><h2><span class="num">4</span>Playable H5</h2></div><div id="h5PickHost"></div><div id="h5"></div></section>
   <div class="actionbar"><div class="actionbar-inner"><div class="sel-summary" id="selSummary"></div><button class="btn primary" id="genBtn">🎨 Generate Mockup Idea</button></div></div>`;
   bindTilt(app);
 
@@ -337,6 +385,7 @@ async function renderGame(id) {
           <dt>Win / lose</dt><dd>${esc(c.win_lose || '')}</dd>
           <dt>Inputs</dt><dd>${esc(idea.theme?.name)} · ${idea.mechanics.map((m) => esc(m.name)).join(' + ')} <span class="muted small">(${esc(idea.model)})</span></dd>
         </dl>
+        ${h5PickerHtml()}
         <div class="idea-actions"><button class="btn ghost" id="newBtn">🔄 Present new</button><button class="btn cyan" id="h5Btn">🎮 Create H5</button></div>
       </div></div>`;
     let slideT = null;
@@ -351,6 +400,7 @@ async function renderGame(id) {
     document.querySelectorAll('#idea .tab').forEach((t) => (t.onclick = () => setMode(t.dataset.m)));
     setMode(modeNow);
     $('#newBtn').onclick = () => generate(true);
+    bindH5Picker(() => showIdea(idea));
     $('#h5Btn').onclick = () => createH5(idea);
     api(`/api/ideas/${idea.id}`).then((full) => { if (full.builds?.length) showBuild(full.builds[0], full.builds); else $('#stepH5').style.display = 'none'; }).catch(() => {});
   }
@@ -358,7 +408,14 @@ async function renderGame(id) {
   // H5
   async function createH5(idea) {
     $('#stepH5').style.display = ''; $('#stepH5').scrollIntoView({ behavior: 'smooth' });
-    const box = $('#h5'); box.innerHTML = '<div class="muted">Starting build…</div>';
+    const host = $('#h5PickHost');
+    if (host) { host.innerHTML = h5PickerHtml(); bindH5Picker(() => createH5(idea)); }
+    const box = $('#h5');
+    if (!config?.mock && config && !config.ready) {
+      box.innerHTML = `<div class="note-banner">${esc(config.h5Reason || 'Create HTML5 is not ready.')}</div>`;
+      return;
+    }
+    box.innerHTML = '<div class="muted">Starting build…</div>';
     $('#h5Btn').disabled = true;
     try {
       const { jobId } = await api('/api/h5', { method: 'POST', body: { ideaId: idea.id } });
@@ -377,6 +434,8 @@ async function renderGame(id) {
       <div class="idea-actions"><a class="btn cyan" href="${b.url}" target="_blank">▶ Play full screen</a><a class="btn ghost" href="${b.zip}">⬇ Download .zip</a><button class="btn ghost" id="rebuild">🔁 Rebuild</button></div>
       <p class="muted small" style="margin-top:16px">Saved to <code>games/${esc(b.slug)}/index.html</code> (single HTML with embedded SVG art; assets also in <code>assets/</code>).</p>
       ${all.length > 1 ? `<div class="muted small">Other builds: ${all.slice(1).map((x) => `<a href="${x.url}" target="_blank" style="color:#8be9ff">${esc(x.slug)}</a>`).join(', ')}</div>` : ''}</div></div>`;
+    const host = $('#h5PickHost');
+    if (host) { host.innerHTML = h5PickerHtml(); bindH5Picker(() => {}); }
     $('#rebuild').onclick = () => createH5(history.find((h) => h.id === b.ideaId) || { id: b.ideaId });
   }
 
@@ -563,11 +622,218 @@ async function renderRatedReport(id) {
 }
 
 // ---------- router ----------
+let setupInfo = null;
+async function loadSetup(fresh = false) {
+  setupInfo = await api(`/api/setup${fresh ? '?fresh=1' : ''}`);
+  return setupInfo;
+}
+
+const API_CHOICES = [
+  { id: 'xai', name: 'Grok', who: 'xAI', hint: 'Paste a key from console.x.ai. Text and code use grok-4.7. Pictures use Grok’s image model, and fall back to drawn SVG if that isn’t on your key.' },
+  { id: 'openai', name: 'OpenAI', who: 'ChatGPT API', hint: 'Paste a key from platform.openai.com. Everyday text uses GPT-6.2 Sol, game code uses GPT-6.2 Astra, pictures use GPT Image. If image generation isn’t available, Golu draws SVG instead.' },
+  { id: 'gemini', name: 'Gemini', who: 'Google', hint: 'Paste a key from Google AI Studio. Golu draws SVG art with the text model, the same way it does for Claude.' },
+  { id: 'anthropic', name: 'Anthropic', who: 'Claude API', hint: 'Paste a key from console.anthropic.com. This is separate from a Claude Pro subscription. Art is SVG.' },
+];
+
+function cliState(s) {
+  if (!s?.installed) return { cls: 'miss', text: 'Not installed' };
+  if (s.loggedIn === true) return { cls: 'ok', text: s.account ? `Signed in${s.account === 'API key' ? ' with an API key' : ''}` : 'Signed in' };
+  if (s.loggedIn === false) return { cls: 'miss', text: 'Not signed in' };
+  return { cls: 'maybe', text: 'Installed · sign-in not confirmed' };
+}
+
+function renderPick() {
+  const info = setupInfo || {};
+  const rec = info.recommended;
+  const ca = cliState(info.cursorAgent);
+  const cc = cliState(info.claudeCode);
+  const picked = rec || '';
+  app.innerHTML = `
+    <h1 class="page">Pick your AI</h1>
+    <p class="page-sub pick-lead">Themes, mockups, merge ideas and playable games all run <b>on this computer</b>, with an AI <b>you</b> pay for. Nothing is sent to the person who shared Golu Studio, and nothing is billed to them. An API key is saved only in a <code>.env</code> file on this machine.</p>
+    <div class="pick-kicker">Already on this computer</div>
+    <div class="pick-grid">
+      <button type="button" class="pick-card ${picked === 'cursor-agent' ? 'on' : ''}" data-p="cursor-agent">
+        <span class="badge-mini ${ca.cls}">${esc(ca.text)}</span>
+        <span class="who">Cursor ${rec === 'cursor-agent' ? '· detected' : ''}</span>
+        <span class="muted small">Preferred. Uses your Cursor subscription through the Cursor CLI. No API key.</span>
+      </button>
+      <button type="button" class="pick-card ${picked === 'claude-code' ? 'on' : ''}" data-p="claude-code">
+        <span class="badge-mini ${cc.cls}">${esc(cc.text)}</span>
+        <span class="who">Claude Code ${rec === 'claude-code' ? '· detected' : ''}</span>
+        <span class="muted small">Uses your Claude Pro or Max plan through the Claude Code CLI. No API key.</span>
+      </button>
+    </div>
+    <div class="pick-kicker">Or use your own API key</div>
+    <div class="pick-grid apis">
+      ${API_CHOICES.map((p) => `<button type="button" class="pick-card" data-p="${p.id}"><span class="who">${esc(p.name)}</span><span class="muted small">${esc(p.who)}</span></button>`).join('')}
+    </div>
+    <div class="pick-key" id="pickKey" hidden>
+      <label class="who" id="pickKeyLabel">API key</label>
+      <input id="pickKeyInput" type="password" autocomplete="off" placeholder="Paste your key">
+      <p class="muted small" id="pickKeyHelp"></p>
+      <div><button type="button" class="btn ghost" id="pickTest">Check key</button></div>
+      <div id="pickTestResult" class="small"></div>
+    </div>
+    ${info.chrome === 'missing' ? `<div class="note-banner">Chrome or Chromium wasn’t found. You can still browse and pick an AI. Install Google Chrome (or set <code>CHROME_PATH</code> in <code>.env</code>) so Golu can record mockup GIFs and check generated games.</div>` : ''}
+    <div class="pick-actions">
+      <button type="button" class="btn primary" id="pickGo">Continue</button>
+      <button type="button" class="btn ghost" id="pickDemo">Try demo mode</button>
+      <button type="button" class="btn ghost" id="pickRecheck">Re-check this computer</button>
+    </div>
+    <p class="muted small" id="pickFoot">${rec ? `Golu found ${rec === 'cursor-agent' ? 'Cursor' : 'Claude Code'} signed in on this computer. Continue uses that, or pick something else.` : 'No signed-in Cursor or Claude Code was found. Pick one to install, or paste your own key.'}</p>`;
+  let provider = picked;
+  let checked = null;
+  const mark = () => {
+    app.querySelectorAll('.pick-card').forEach((b) => b.classList.toggle('on', b.dataset.p === provider));
+    const api = API_CHOICES.find((p) => p.id === provider);
+    const box = $('#pickKey');
+    box.hidden = !api;
+    if (api) { $('#pickKeyLabel').textContent = `${api.name} API key`; $('#pickKeyHelp').textContent = api.hint; }
+  };
+  mark();
+  app.querySelectorAll('.pick-card').forEach((b) => (b.onclick = () => { provider = b.dataset.p; checked = null; $('#pickTestResult').textContent = ''; mark(); }));
+  $('#pickRecheck').onclick = async () => {
+    const b = $('#pickRecheck'); b.disabled = true;
+    try { await loadSetup(true); renderPick(); } finally { b.disabled = false; }
+  };
+  $('#pickTest').onclick = async () => {
+    const key = $('#pickKeyInput').value.trim();
+    const out = $('#pickTestResult');
+    if (!key) { out.innerHTML = '<span style="color:var(--warn)">Paste a key first.</span>'; return; }
+    out.textContent = 'Checking the key with a short test call…';
+    try {
+      const t = await api('/api/setup/test', { method: 'POST', body: { provider, key } });
+      checked = { provider, key };
+      out.innerHTML = `<span style="color:var(--good)">Key works${t.model ? ` · ${esc(t.model)}` : ''}${t.reply ? ` · replied “${esc(t.reply)}”` : ''}.</span>`;
+    } catch (e) { checked = null; out.innerHTML = `<span style="color:#ffc2cb">${esc(e.message)}</span>`; }
+  };
+  $('#pickDemo').onclick = async () => {
+    localStorage.setItem(SKEY, JSON.stringify({ ...settings(), mock: true }));
+    await api('/api/setup', { method: 'POST', body: { mock: true, complete: true, provider: settings().provider || 'cursor-agent' } });
+    if (setupInfo) setupInfo.needsPick = false;
+    toast('Demo mode is on. Nothing calls an AI.');
+    location.hash = '#/';
+    await loadConfig();
+  };
+  $('#pickGo').onclick = async () => {
+    if (!provider) { toast('Pick an AI first', true); return; }
+    const apiChoice = API_CHOICES.find((p) => p.id === provider);
+    let key = '';
+    if (apiChoice) {
+      key = $('#pickKeyInput').value.trim();
+      if (!key) { toast('Paste your API key', true); return; }
+      if (!checked || checked.provider !== provider || checked.key !== key) { toast('Check the key first', true); return; }
+    }
+    const next = { ...settings(), provider, mock: false };
+    localStorage.setItem(SKEY, JSON.stringify(next));
+    await api('/api/setup', { method: 'POST', body: { provider, key, complete: true, mock: false } });
+    if (setupInfo) setupInfo.needsPick = false;
+    toast(apiChoice ? `${apiChoice.name} saved on this computer` : `${PROV[provider]} selected`);
+    location.hash = '#/';
+    await loadConfig();
+  };
+}
+
+async function renderUploadIdea() {
+  app.innerHTML = `
+    <h1 class="page">Upload Idea → Create HTML5</h1>
+    <p class="page-sub">Type or paste a game idea, or upload a .txt, .md, or .json file. Add a sketch if you have one. Golu builds a playable HTML5 game from it. You do not need to pick a shelf game first.</p>
+    <div class="upload-grid">
+      <form class="upload-card" id="uploadForm">
+        <label>Title <span class="muted small">(optional)</span><input id="ideaTitle" maxlength="80" placeholder="Pocket garden merge"></label>
+        <label>Game idea<textarea id="ideaText" placeholder="Mechanics, theme, how a round plays…"></textarea></label>
+        <label>Idea file <span class="muted small">.txt, .md, or .json</span><input id="ideaFile" type="file" accept=".txt,.md,.json,text/plain,application/json"></label>
+        <label>Reference image <span class="muted small">optional .png, .jpg, or .webp</span><input id="ideaImage" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"></label>
+        <div id="ideaPreview" class="muted small"></div>
+        ${h5PickerHtml()}
+        <button type="submit" class="btn cyan" id="uploadGo">Create HTML5</button>
+      </form>
+      <div>
+        <div id="uploadProgress"></div>
+        <div id="uploadResult"></div>
+        <div id="uploadLibrary" class="muted small"></div>
+      </div>
+    </div>`;
+  bindH5Picker(() => {});
+  const fileInput = $('#ideaFile');
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    if (/\.json$/i.test(file.name)) {
+      try {
+        const j = JSON.parse(text);
+        if (j && typeof j === 'object') {
+          if (!$('#ideaTitle').value && (j.title || j.name)) $('#ideaTitle').value = j.title || j.name;
+          const body = j.idea || j.description || j.text || j.prompt || '';
+          if (body) $('#ideaText').value = typeof body === 'string' ? body : JSON.stringify(body, null, 2);
+          else $('#ideaText').value = text;
+        } else $('#ideaText').value = text;
+      } catch { $('#ideaText').value = text; }
+    } else $('#ideaText').value = text;
+    toast(`Loaded ${file.name}`);
+  };
+  $('#ideaImage').onchange = () => {
+    const file = $('#ideaImage').files?.[0];
+    $('#ideaPreview').textContent = file ? `Reference: ${file.name}` : '';
+  };
+  $('#uploadForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const idea = $('#ideaText').value.trim();
+    if (!idea && !$('#ideaFile').files?.[0]) { toast('Type a game idea or upload an idea file', true); return; }
+    const btn = $('#uploadGo'); btn.disabled = true;
+    const prog = $('#uploadProgress'); prog.innerHTML = '<div class="muted">Starting…</div>';
+    $('#uploadResult').innerHTML = '';
+    try {
+      const fd = new FormData();
+      fd.set('title', $('#ideaTitle').value.trim());
+      fd.set('idea', idea);
+      if ($('#ideaFile').files?.[0]) fd.set('ideaFile', $('#ideaFile').files[0]);
+      if ($('#ideaImage').files?.[0]) fd.set('reference', $('#ideaImage').files[0]);
+      const h = headers(); delete h['content-type'];
+      const res = await fetch('/api/upload-idea', { method: 'POST', headers: h, body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const j = await pollJob(data.jobId, (job) => { prog.innerHTML = uploadProgressHtml(job); });
+      if (j.status !== 'done') throw new Error(j.error || 'Build failed');
+      showUploadBuild(j.result);
+      toast(`HTML5 ready: ${j.result.title}`);
+      loadUploadLibrary();
+    } catch (e) { prog.innerHTML = `<div class="err">⚠️ ${esc(e.message)}</div>`; toast(e.message, true); }
+    finally { btn.disabled = false; }
+  };
+  loadUploadLibrary();
+}
+function uploadProgressHtml(j) {
+  return `<div class="progress">${j.steps.map((s) => `<div class="pstep ${s.state}"><span class="dot">${s.state === 'done' ? '✓' : s.state === 'error' ? '!' : ''}</span>${esc(s.label)}${s.note ? ` <span class="muted small">(${esc(s.note)})</span>` : ''}</div>`).join('')}</div>
+    <div class="log">${j.log.map(esc).join('<br>') || 'Starting…'}</div>${j.error ? `<div class="err">⚠️ ${esc(j.error)}</div>` : ''}`;
+}
+function showUploadBuild(b) {
+  const v = b.validation || {};
+  $('#uploadResult').innerHTML = `<div class="h5wrap"><div><div class="phone game"><div class="screen"><iframe src="${esc(b.url)}" allow="autoplay" title="game"></iframe></div></div></div>
+    <div><h2 style="margin:0 0 6px;font-size:26px">${esc(b.title)}</h2><div class="muted small">Built ${new Date(b.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST · ${esc(b.provider)} / ${esc(b.model)}</div>
+    <div style="margin:14px 0">${v.ok ? '<div class="okbox">✅ Passed headless Chrome validation.</div>' : v.skipped ? `<div class="err">Validation skipped: ${esc(v.skipped)}</div>` : '<div class="err">⚠️ The build finished with validation issues. You can still play it.</div>'}</div>
+    <div class="idea-actions"><a class="btn cyan" href="${esc(b.url)}" target="_blank">▶ Play full screen</a><a class="btn ghost" href="${esc(b.zip)}">⬇ Download .zip</a></div>
+    <p class="muted small">Saved to <code>games/${esc(b.slug)}/index.html</code>.</p></div></div>`;
+}
+async function loadUploadLibrary() {
+  const box = $('#uploadLibrary'); if (!box) return;
+  try {
+    const builds = (await api('/api/builds')).filter((b) => String(b.ideaId || '').startsWith('upload-')).slice(0, 8);
+    box.innerHTML = builds.length ? `<div class="section-title">Your uploaded-idea games</div>${builds.map((b) => `<div><a href="${esc(b.url)}" target="_blank" style="color:#8be9ff">${esc(b.title)}</a> · <a href="${esc(b.zip)}">zip</a></div>`).join('')}` : '';
+  } catch { box.textContent = ''; }
+}
+
 async function route() {
   const h = location.hash || '#/';
   try {
+    if (setupInfo?.needsPick && h !== '#/setup') { location.hash = '#/setup'; return; }
     document.querySelector('.rate-btn')?.classList.toggle('on', h.startsWith('#/rate'));
-    if (h.startsWith('#/game/')) await renderGame(decodeURIComponent(h.slice(7)));
+    document.querySelector('.idea-btn')?.classList.toggle('on', h.startsWith('#/upload-idea'));
+    if (h === '#/setup') { if (!setupInfo) await loadSetup().catch(() => {}); renderPick(); }
+    else if (h === '#/upload-idea' || h.startsWith('#/upload-idea')) await renderUploadIdea();
+    else if (h.startsWith('#/game/')) await renderGame(decodeURIComponent(h.slice(7)));
     else if (h.startsWith('#/rate/')) await renderRatedReport(decodeURIComponent(h.slice(7)));
     else if (h === '#/rate' || h === '#/rate/') await renderRate();
     else if (h.startsWith('#/rated') || h.startsWith('#/catalogue')) await renderRate('catalogue');
@@ -575,5 +841,11 @@ async function route() {
   } catch (e) { app.innerHTML = `<div class="err">⚠️ ${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
-loadConfig().finally(route);
+async function boot() {
+  await loadConfig().catch(() => {});
+  await loadSetup().catch(() => {});
+  if (setupInfo?.needsPick && (location.hash || '#/') !== '#/setup') { location.hash = '#/setup'; return; }
+  await route();
+}
+boot();
 refreshRatedCount();
